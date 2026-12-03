@@ -1,11 +1,40 @@
 /* ============================================================
-   Kaser VPN - لوحة تحكم الاشتراكات (Cloudflare Worker + KV)
-   Bindings required: KV namespace named KASER_KV
-   Secret required:   ADMIN_KEY (Workers > Settings > Variables and Secrets)
-   No secrets live in this file.
+   Kaser VPN — لوحة التحكم (Cloudflare Worker + KV)
+
+   الموديل:
+   - التطبيق يولّد معرّف جهاز عشوائي طويل + توكن سرّي على الجهاز.
+   - التطبيق يسجّل نفسه عند /register (الجهاز يبقى "في الانتظار").
+   - الأدمن يوافق على الجهاز من صفحة /admin ويديه اسم.
+   - التطبيق يجيب الكونفيجات من /sub?id=...&token=...
+     * جهاز مش متفعّل أو توكن غلط = مفيش كونفيجات خالص.
+   - الكونفيجات العامة بتظهر لكل الأجهزة المتفعّلة.
+   - كونفيجات إضافية لجهاز معيّن: اختيارية.
+
+   Bindings:  KV namespace باسم KASER_KV
+   Secret:    ADMIN_KEY (بيدخله المالك بنفسه في Cloudflare)
+   مفيش أي أسرار جوه الملف ده.
+
+   Hardening:
+   - مقارنات التوكن/المفاتيح constant-time (بعد SHA-256).
+   - rate limit على /register و /sub لكل IP.
+   - lockout بتأخير متصاعد على محاولات ADMIN_KEY الغلط.
+   - مفيش أي logging للكونفيجات أو التوكنات.
+   - رد واحد عام للجهاز غير المسجّل/التوكن الغلط (مفيش تسريب حالة).
    ============================================================ */
 
 const PANEL_NAME = 'Kaser VPN';
+const SUB_HEADERS = {
+  'content-type': 'text/plain; charset=utf-8',
+  'cache-control': 'no-store',
+  'profile-title': 'Kaser VPN',
+  'profile-update-interval': '6'
+};
+
+// rate limits (ناعمة، مبنية على KV — دقة تقريبية)
+const RL_REGISTER = { limit: 10, windowSec: 600 };   // 10 محاولات / 10 دقائق لكل IP
+const RL_SUB = { limit: 60, windowSec: 600 };        // 60 طلب / 10 دقائق لكل IP
+const RL_VERSION = { limit: 180, windowSec: 600 };   // خفيف: فحص رقم النسخة كل شوية
+const ADMIN_MAX_WRONG = 5;                            // بعدها lockout متصاعد
 
 export default {
   async fetch(request, env) {
@@ -15,20 +44,28 @@ export default {
     if (path === '/') {
       return new Response(PANEL_NAME, { headers: { 'content-type': 'text/plain; charset=utf-8' } });
     }
-    if (path === '/admin') {
+    if (path === '/admin' && request.method === 'GET') {
       return new Response(ADMIN_HTML, {
         headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }
       });
     }
-    if (path.startsWith('/api/')) {
-      if (!(await keyOk(request, env))) return json({ error: 'unauthorized' }, 401);
-      return handleApi(request, env, url, path);
+    if (path === '/register' && request.method === 'POST') {
+      return handleRegister(request, env);
     }
-    const m = path.match(/^\/sub\/([a-f0-9]{24,64})$/);
-    if (m) return handleSub(env, m[1]);
+    if (path === '/sub' && request.method === 'GET') {
+      return handleSub(request, env, url);
+    }
+    if (path === '/v' && request.method === 'GET') {
+      return handleVersion(request, env, url);
+    }
+    if (path.startsWith('/api/')) {
+      return handleApi(request, env, path);
+    }
     return new Response('not found', { status: 404 });
   }
 };
+
+/* ---------------- أدوات ---------------- */
 
 function json(obj, status = 200) {
   return new Response(JSON.stringify(obj), {
@@ -42,221 +79,369 @@ async function sha256hex(text) {
   return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
-async function keyOk(request, env) {
+// مقارنة constant-time: بنقارن هاشات متساوية الطول بايت بايت
+async function safeEqual(a, b) {
+  const ha = await sha256hex(String(a));
+  const hb = await sha256hex(String(b));
+  let diff = 0;
+  for (let i = 0; i < ha.length; i++) diff |= ha.charCodeAt(i) ^ hb.charCodeAt(i);
+  return diff === 0;
+}
+
+function clientIp(request) {
+  return request.headers.get('CF-Connecting-IP') || 'unknown';
+}
+
+// عدّاد بسيط بنافذة زمنية على KV
+async function rateLimited(env, route, ip, limit, windowSec) {
+  const now = Date.now();
+  const key = `rl:${route}:${ip}`;
+  const cur = (await env.KASER_KV.get(key, 'json')) || { n: 0, reset: now + windowSec * 1000 };
+  if (now > cur.reset) { cur.n = 0; cur.reset = now + windowSec * 1000; }
+  cur.n++;
+  await env.KASER_KV.put(key, JSON.stringify(cur), { expirationTtl: windowSec * 2 });
+  return cur.n > limit;
+}
+
+/* ---------------- تسجيل الأجهزة ---------------- */
+
+async function handleRegister(request, env) {
+  const ip = clientIp(request);
+  if (await rateLimited(env, 'reg', ip, RL_REGISTER.limit, RL_REGISTER.windowSec)) {
+    return json({ ok: false }, 429);
+  }
+  let body;
+  try { body = await request.json(); } catch { return json({ ok: false }, 400); }
+  const id = String(body.id || '');
+  const token = String(body.token || '');
+  // id: 24 حرف hex (96 بيت) — token: 48 حرف hex
+  if (!/^[a-f0-9]{24}$/.test(id) || !/^[a-f0-9]{48}$/.test(token)) {
+    return json({ ok: false }, 400);
+  }
+  const key = `dev:${id}`;
+  const existing = await env.KASER_KV.get(key, 'json');
+  if (existing) {
+    const sameToken = await safeEqual(existing.token, token);
+    if (sameToken) {
+      // نفس الجهاز بيسجّل تاني — مفيش تغيير
+      return json({ ok: true, approved: !!existing.enabled });
+    }
+    // توكن جديد لنفس الـ id: ممكن يكون إعادة تثبيت، وممكن هجوم —
+    // نحدّث التوكن لكن نرجّع الجهاز لوضع الانتظار لحد ما الأدمن يوافق تاني
+    existing.token = token;
+    existing.enabled = false;
+    existing.name = '';
+    existing.reregisteredAt = new Date().toISOString();
+    await env.KASER_KV.put(key, JSON.stringify(existing));
+    return json({ ok: true, approved: false });
+  }
+  const dev = { token, name: '', enabled: false, createdAt: new Date().toISOString(), configs: [] };
+  await env.KASER_KV.put(key, JSON.stringify(dev));
+  return json({ ok: true, approved: false });
+}
+
+/* ---------------- الاشتراك ---------------- */
+
+async function handleSub(request, env, url) {
+  const ip = clientIp(request);
+  if (await rateLimited(env, 'sub', ip, RL_SUB.limit, RL_SUB.windowSec)) {
+    return new Response('busy', { status: 429 });
+  }
+  const id = String(url.searchParams.get('id') || '');
+  const token = String(url.searchParams.get('token') || '');
+  const denied = () => new Response('جهازك مش متفعّل لسه. ابعت المعرّف للمسؤول.', { status: 403 });
+
+  if (!/^[a-f0-9]{24}$/.test(id) || !/^[a-f0-9]{48}$/.test(token)) return denied();
+  const dev = await env.KASER_KV.get(`dev:${id}`, 'json');
+  if (!dev || !dev.enabled) return denied();
+  if (!(await safeEqual(dev.token, token))) return denied();
+
+  const global = (await env.KASER_KV.get('cfg:global', 'json')) || [];
+  const extra = Array.isArray(dev.configs) ? dev.configs : [];
+  const lines = [...global, ...extra].map(l => String(l).trim()).filter(Boolean);
+  return new Response(lines.join('\n') + '\n', { headers: SUB_HEADERS });
+}
+
+// رقم نسخة الكونفيجات: بيزيد مع أي تعديل، والتطبيق بيسأل عنه كل شوية
+async function configVersion(env) {
+  return parseInt(await env.KASER_KV.get('cfg:version') || '1', 10);
+}
+
+async function bumpVersion(env) {
+  await env.KASER_KV.put('cfg:version', String((await configVersion(env)) + 1));
+}
+
+async function handleVersion(request, env, url) {
+  const ip = clientIp(request);
+  if (await rateLimited(env, 'ver', ip, RL_VERSION.limit, RL_VERSION.windowSec)) {
+    return json({ ok: false }, 429);
+  }
+  const id = String(url.searchParams.get('id') || '');
+  const token = String(url.searchParams.get('token') || '');
+  if (!/^[a-f0-9]{24}$/.test(id) || !/^[a-f0-9]{48}$/.test(token)) return json({ ok: false }, 403);
+  const dev = await env.KASER_KV.get(`dev:${id}`, 'json');
+  if (!dev || !dev.enabled || !(await safeEqual(dev.token, token))) return json({ ok: false }, 403);
+  return json({ ok: true, v: await configVersion(env) });
+}
+
+/* ---------------- API الأدمن ---------------- */
+
+async function adminLocked(env, ip) {
+  const lock = await env.KASER_KV.get(`admlock:${ip}`, 'json');
+  return !!(lock && lock.until && Date.now() < lock.until);
+}
+
+async function adminAuthOk(request, env) {
+  const ip = clientIp(request);
+  if (await adminLocked(env, ip)) return { ok: false, status: 429 };
   const presented = request.headers.get('X-Admin-Key') || '';
   const real = env.ADMIN_KEY || '';
-  if (!presented || !real) return false;
-  const a = await sha256hex(presented);
-  const b = await sha256hex(real);
-  return a === b;
+  if (!presented || !real) return { ok: false, status: 401 };
+  if (await safeEqual(presented, real)) {
+    await env.KASER_KV.delete(`admw:${ip}`);
+    return { ok: true };
+  }
+  // محاولة غلط: عدّاد + lockout متصاعد (30 ثانية × 2^المحاولات الزيادة، بحد أقصى ساعة)
+  const w = ((await env.KASER_KV.get(`admw:${ip}`, 'json')) || { n: 0 });
+  w.n++;
+  await env.KASER_KV.put(`admw:${ip}`, JSON.stringify(w), { expirationTtl: 86400 });
+  if (w.n >= ADMIN_MAX_WRONG) {
+    const secs = Math.min(30 * Math.pow(2, w.n - ADMIN_MAX_WRONG), 3600);
+    await env.KASER_KV.put(`admlock:${ip}`, JSON.stringify({ until: Date.now() + secs * 1000 }), { expirationTtl: secs + 60 });
+  }
+  return { ok: false, status: 401 };
 }
 
-function newToken() {
-  const bytes = new Uint8Array(18);
-  crypto.getRandomValues(bytes);
-  return [...bytes].map(b => b.toString(16).padStart(2, '0')).join('');
+async function listDevices(env) {
+  const out = [];
+  let cursor;
+  do {
+    const page = await env.KASER_KV.list({ prefix: 'dev:', cursor });
+    for (const k of page.keys) {
+      const dev = await env.KASER_KV.get(k.name, 'json');
+      if (dev) out.push({ id: k.name.slice(4), ...dev, token: undefined });
+    }
+    cursor = page.list_complete ? undefined : page.cursor;
+  } while (cursor);
+  // الأجهزة اللي في الانتظار الأول، وبعدين بالاسم
+  out.sort((a, b) => (a.enabled - b.enabled) || String(a.name).localeCompare(String(b.name)));
+  return out;
 }
 
-async function readIndex(env) {
-  return (await env.KASER_KV.get('users', 'json')) || [];
+function splitConfigs(text) {
+  return String(text || '')
+    .split('\n')
+    .map(l => l.trim())
+    .filter(l => l && !l.startsWith('#'));
 }
 
-async function writeIndex(env, list) {
-  await env.KASER_KV.put('users', JSON.stringify(list));
-}
+async function handleApi(request, env, path) {
+  const auth = await adminAuthOk(request, env);
+  if (!auth.ok) return json({ ok: false }, auth.status);
 
-async function handleApi(request, env, url, path) {
-  const origin = url.origin;
-
-  if (path === '/api/users' && request.method === 'GET') {
-    const list = await readIndex(env);
-    return json({ users: list.map(u => ({ ...u, subUrl: origin + '/sub/' + u.token })) });
+  if (path === '/api/state' && request.method === 'GET') {
+    const global = (await env.KASER_KV.get('cfg:global', 'json')) || [];
+    return json({ ok: true, global, devices: await listDevices(env) });
   }
 
-  if (path === '/api/users' && request.method === 'POST') {
-    let body;
-    try { body = await request.json(); } catch { return json({ error: 'bad json' }, 400); }
-    const name = String(body.name || '').trim().slice(0, 60);
-    const configs = String(body.configs || '').trim();
-    if (!name) return json({ error: 'name required' }, 400);
-    if (!configs) return json({ error: 'configs required' }, 400);
-    const token = newToken();
-    const user = { token, name, enabled: true, created: new Date().toISOString() };
-    await env.KASER_KV.put('u:' + token, JSON.stringify({ name, configs, enabled: true, created: user.created }));
-    const list = await readIndex(env);
-    list.push(user);
-    await writeIndex(env, list);
-    return json({ ok: true, user: { ...user, subUrl: origin + '/sub/' + token } });
-  }
-
-  const m = path.match(/^\/api\/users\/([a-f0-9]{24,64})$/);
-  if (!m) return json({ error: 'not found' }, 404);
-  const token = m[1];
-
-  if (request.method === 'PUT') {
-    const raw = await env.KASER_KV.get('u:' + token, 'json');
-    if (!raw) return json({ error: 'not found' }, 404);
-    let body;
-    try { body = await request.json(); } catch { return json({ error: 'bad json' }, 400); }
-    const updated = {
-      name: body.name !== undefined ? String(body.name).trim().slice(0, 60) || raw.name : raw.name,
-      configs: body.configs !== undefined ? String(body.configs).trim() : raw.configs,
-      enabled: body.enabled !== undefined ? !!body.enabled : raw.enabled,
-      created: raw.created
-    };
-    await env.KASER_KV.put('u:' + token, JSON.stringify(updated));
-    const list = await readIndex(env);
-    const i = list.findIndex(u => u.token === token);
-    if (i >= 0) { list[i] = { ...list[i], name: updated.name, enabled: updated.enabled }; await writeIndex(env, list); }
-    return json({ ok: true, user: { ...list[i], subUrl: origin + '/sub/' + token } });
-  }
-
-  if (request.method === 'DELETE') {
-    await env.KASER_KV.delete('u:' + token);
-    const list = (await readIndex(env)).filter(u => u.token !== token);
-    await writeIndex(env, list);
+  if (path === '/api/global' && request.method === 'POST') {
+    let body; try { body = await request.json(); } catch { return json({ ok: false }, 400); }
+    await env.KASER_KV.put('cfg:global', JSON.stringify(splitConfigs(body.configs)));
+    await bumpVersion(env);
     return json({ ok: true });
   }
 
-  return json({ error: 'method not allowed' }, 405);
+  if (path === '/api/device/approve' && request.method === 'POST') {
+    let body; try { body = await request.json(); } catch { return json({ ok: false }, 400); }
+    const key = `dev:${String(body.id || '')}`;
+    const dev = await env.KASER_KV.get(key, 'json');
+    if (!dev) return json({ ok: false, error: 'not_found' }, 404);
+    dev.enabled = true;
+    dev.name = String(body.name || '').trim().slice(0, 60);
+    dev.approvedAt = new Date().toISOString();
+    await env.KASER_KV.put(key, JSON.stringify(dev));
+    return json({ ok: true });
+  }
+
+  if ((path === '/api/device/disable' || path === '/api/device/enable') && request.method === 'POST') {
+    let body; try { body = await request.json(); } catch { return json({ ok: false }, 400); }
+    const key = `dev:${String(body.id || '')}`;
+    const dev = await env.KASER_KV.get(key, 'json');
+    if (!dev) return json({ ok: false, error: 'not_found' }, 404);
+    dev.enabled = path.endsWith('enable');
+    await env.KASER_KV.put(key, JSON.stringify(dev));
+    return json({ ok: true });
+  }
+
+  if (path === '/api/device/configs' && request.method === 'POST') {
+    let body; try { body = await request.json(); } catch { return json({ ok: false }, 400); }
+    const key = `dev:${String(body.id || '')}`;
+    const dev = await env.KASER_KV.get(key, 'json');
+    if (!dev) return json({ ok: false, error: 'not_found' }, 404);
+    dev.configs = splitConfigs(body.configs);
+    await env.KASER_KV.put(key, JSON.stringify(dev));
+    await bumpVersion(env);
+    return json({ ok: true });
+  }
+
+  if (path === '/api/device/delete' && request.method === 'POST') {
+    let body; try { body = await request.json(); } catch { return json({ ok: false }, 400); }
+    await env.KASER_KV.delete(`dev:${String(body.id || '')}`);
+    return json({ ok: true });
+  }
+
+  return json({ ok: false }, 404);
 }
 
-function base64utf8(text) {
-  return btoa(String.fromCharCode(...new TextEncoder().encode(text)));
-}
+/* ---------------- صفحة الأدمن ---------------- */
 
-async function handleSub(env, token) {
-  const user = await env.KASER_KV.get('u:' + token, 'json');
-  if (!user || !user.enabled) return new Response('not found', { status: 404 });
-  return new Response(base64utf8(user.configs), {
-    headers: {
-      'content-type': 'text/plain; charset=utf-8',
-      'cache-control': 'no-store',
-      'profile-title': 'base64:' + base64utf8(PANEL_NAME + ' - ' + user.name),
-      'profile-update-interval': '6',
-      'content-disposition': 'attachment; filename="kaser-vpn.txt"'
-    }
-  });
-}
-
-const ADMIN_HTML = String.raw`<!doctype html>
-<html dir="rtl" lang="ar">
+const ADMIN_HTML = `<!DOCTYPE html>
+<html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>لوحة تحكم كاسر VPN</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kaser VPN — لوحة التحكم</title>
 <style>
-:root{--bg:#0a0d0b;--card:#12181260;--card2:#182017;--line:rgba(30,215,96,.18);--green:#1ed760;--green-soft:#8ff0b3;--text:#eef5f0;--muted:#93a79c;--red:#ff5a4d}
-*{box-sizing:border-box;margin:0}
-body{background:radial-gradient(1200px 600px at 80% -10%,#123a22 0%,var(--bg) 55%);color:var(--text);font-family:Tajawal,system-ui,sans-serif;min-height:100vh;padding:18px}
-.wrap{max-width:560px;margin:0 auto}
-h1{font-size:1.6rem;font-weight:800;text-align:center;margin:18px 0 4px;color:var(--green-soft)}
-.sub{text-align:center;color:var(--muted);font-size:.92rem;margin-bottom:22px}
-.card{background:var(--card2);border:1px solid var(--line);border-radius:18px;padding:18px;margin-bottom:14px}
-label{display:block;font-size:.88rem;color:var(--muted);margin:10px 0 6px}
-input,textarea{width:100%;background:#0c110d;border:1px solid var(--line);border-radius:12px;color:var(--text);padding:12px 14px;font-family:inherit;font-size:.95rem}
-textarea{min-height:120px;direction:ltr;text-align:left;font-family:monospace;font-size:.82rem}
-button{border:none;border-radius:12px;padding:12px 18px;font-family:inherit;font-size:.95rem;font-weight:700;cursor:pointer}
-.primary{background:var(--green);color:#04120a;width:100%;margin-top:14px}
-.ghost{background:transparent;border:1px solid var(--line);color:var(--green-soft);padding:8px 12px;font-size:.82rem}
-.danger{background:transparent;border:1px solid rgba(255,90,77,.4);color:var(--red);padding:8px 12px;font-size:.82rem}
-.row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 0;border-bottom:1px solid var(--line-soft,rgba(255,255,255,.06))}
-.row:last-child{border-bottom:none}
-.uname{font-weight:700}
-.uinfo{font-size:.78rem;color:var(--muted);margin-top:2px;direction:ltr;text-align:right;word-break:break-all}
-.actions{display:flex;gap:6px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end}
-.badge{font-size:.72rem;padding:3px 10px;border-radius:99px}
-.on{background:rgba(30,215,96,.15);color:var(--green-soft)}
-.off{background:rgba(255,90,77,.15);color:var(--red)}
-.toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:var(--green);color:#04120a;padding:12px 24px;border-radius:99px;font-weight:700;display:none;z-index:9}
-.hidden{display:none}
-.linkbox{direction:ltr;text-align:left;background:#0c110d;border:1px dashed var(--line);border-radius:10px;padding:8px 10px;font-size:.72rem;color:var(--muted);word-break:break-all;margin-top:8px;font-family:monospace}
+  :root { --green:#1ED760; --bg:#0D1117; --card:#161B22; --line:#2A3139; --txt:#E8EAED; --dim:#9AA4B0; --red:#FF5C5C; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--txt); font-family:'Segoe UI',Tahoma,sans-serif; }
+  .wrap { max-width:640px; margin:0 auto; padding:20px 14px 60px; }
+  h1 { color:var(--green); font-size:22px; margin:14px 0 4px; }
+  h2 { font-size:17px; margin:26px 0 10px; color:var(--green); }
+  .sub { color:var(--dim); font-size:13px; margin-bottom:16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px; margin-bottom:12px; }
+  textarea, input[type=text], input[type=password] {
+    width:100%; background:#0D1117; color:var(--txt); border:1px solid var(--line);
+    border-radius:10px; padding:10px; font-size:14px; font-family:inherit;
+  }
+  textarea { min-height:110px; direction:ltr; text-align:left; font-family:monospace; font-size:12px; }
+  button {
+    background:var(--green); color:#052e12; border:0; border-radius:10px;
+    padding:10px 18px; font-size:14px; font-weight:700; cursor:pointer; font-family:inherit;
+  }
+  button.ghost { background:transparent; color:var(--green); border:1px solid var(--green); }
+  button.danger { background:transparent; color:var(--red); border:1px solid var(--red); }
+  button:disabled { opacity:.5; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .dev { border:1px solid var(--line); border-radius:12px; padding:12px; margin-bottom:10px; }
+  .dev .id { direction:ltr; text-align:left; font-family:monospace; font-size:11px; color:var(--dim); word-break:break-all; }
+  .badge { font-size:11px; border-radius:20px; padding:2px 10px; }
+  .b-wait { background:#3a2f0b; color:#f0c94a; }
+  .b-on { background:#0f3d20; color:var(--green); }
+  .b-off { background:#3d1414; color:var(--red); }
+  .msg { font-size:13px; margin:8px 0; min-height:18px; }
+  .ok { color:var(--green); } .err { color:var(--red); }
+  .hidden { display:none; }
+  details { margin-top:8px; } summary { cursor:pointer; color:var(--dim); font-size:13px; }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <h1>كاسر VPN</h1>
-  <p class="sub">لوحة تحكم العائلة — أضف الأشخاص وشارك كل واحد رابطه الخاص</p>
+  <h1>Kaser VPN</h1>
+  <div class="sub">لوحة تحكم الأجهزة والكونفيجات</div>
 
-  <div class="card" id="loginCard">
-    <label>كلمة سر اللوحة</label>
-    <input type="password" id="keyInput" placeholder="••••••••" autocomplete="off">
-    <button class="primary" onclick="login()">دخول</button>
+  <div id="login" class="card">
+    <div style="margin-bottom:8px">كلمة سر اللوحة</div>
+    <input type="password" id="key" placeholder="ADMIN_KEY">
+    <div class="msg err" id="loginMsg"></div>
+    <button onclick="saveKey()">دخول</button>
   </div>
 
-  <div id="panel" class="hidden">
+  <div id="app" class="hidden">
+    <h2>الأجهزة</h2>
+    <div id="devices"></div>
+
+    <h2>الكونفيجات العامة</h2>
+    <div class="sub">بتظهر لكل الأجهزة المتفعّلة — سطر لكل كونفيج</div>
     <div class="card">
-      <label>اسم الشخص</label>
-      <input type="text" id="nameInput" placeholder="مثال: ماما، أحمد، تليفون البيت">
-      <label>الكونفيجات (كل سيرفر في سطر)</label>
-      <textarea id="configsInput" placeholder="vless://...&#10;ss://...&#10;trojan://..."></textarea>
-      <button class="primary" onclick="addUser()">➕ إضافة شخص</button>
-    </div>
-    <div class="card">
-      <label style="margin-top:0">الأشخاص</label>
-      <div id="usersList"><p class="sub">جارٍ التحميل…</p></div>
+      <textarea id="global" placeholder="vless://...&#10;vmess://..."></textarea>
+      <div class="msg" id="globalMsg"></div>
+      <button onclick="saveGlobal()">حفظ</button>
     </div>
   </div>
 </div>
-<div class="toast" id="toast"></div>
 <script>
-var KEY = localStorage.getItem('kaser_admin_key') || '';
-function toast(t){ var e=document.getElementById('toast'); e.textContent=t; e.style.display='block'; setTimeout(function(){e.style.display='none'},2200); }
-function api(path, method, body){
-  return fetch(path, { method: method, headers: { 'X-Admin-Key': KEY, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
-    .then(function(r){ if(r.status===401){ logout(); throw new Error('كلمة السر غلط'); } return r.json(); });
-}
-function login(){
-  KEY = document.getElementById('keyInput').value;
+let KEY = localStorage.getItem('kaser_admin_key') || '';
+if (KEY) { document.getElementById('key').value = KEY; loadState(); }
+
+function saveKey() {
+  KEY = document.getElementById('key').value.trim();
+  if (!KEY) return;
   localStorage.setItem('kaser_admin_key', KEY);
-  api('/api/users','GET').then(showPanel).catch(function(e){ toast(e.message); });
+  loadState();
 }
-function logout(){ KEY=''; localStorage.removeItem('kaser_admin_key'); document.getElementById('loginCard').classList.remove('hidden'); document.getElementById('panel').classList.add('hidden'); }
-function showPanel(){
-  document.getElementById('loginCard').classList.add('hidden');
-  document.getElementById('panel').classList.remove('hidden');
-  loadUsers();
+
+async function api(path, method, body) {
+  const r = await fetch(path, {
+    method: method || 'GET',
+    headers: { 'X-Admin-Key': KEY, 'content-type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined
+  });
+  if (r.status === 401) {
+    localStorage.removeItem('kaser_admin_key');
+    document.getElementById('loginMsg').textContent = 'كلمة السر غلط';
+    document.getElementById('login').classList.remove('hidden');
+    document.getElementById('app').classList.add('hidden');
+    throw new Error('unauthorized');
+  }
+  if (r.status === 429) {
+    document.getElementById('loginMsg').textContent = 'محاولات كتير غلط — استنى شوية وجرب تاني';
+    throw new Error('locked');
+  }
+  return r.json();
 }
-function esc(s){ return String(s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
-function loadUsers(){
-  api('/api/users','GET').then(function(d){
-    var list = document.getElementById('usersList');
-    if(!d.users.length){ list.innerHTML='<p class="sub">لا يوجد أشخاص بعد — أضف أول شخص من الأعلى</p>'; return; }
-    list.innerHTML = d.users.map(function(u){
-      return '<div class="row"><div><span class="uname">'+esc(u.name)+'</span> <span class="badge '+(u.enabled?'on':'off')+'">'+(u.enabled?'فعّال':'موقوف')+'</span>'+
-        '<div class="linkbox">'+esc(u.subUrl)+'</div></div>'+
-        '<div class="actions">'+
-        '<button class="ghost" onclick="copyLink(\''+u.subUrl+'\')">📋 نسخ الرابط</button>'+
-        '<button class="ghost" onclick="toggleUser(\''+u.token+'\','+(!u.enabled)+')">'+(u.enabled?'إيقاف':'تفعيل')+'</button>'+
-        '<button class="danger" onclick="delUser(\''+u.token+'\',\''+esc(u.name)+'\')">حذف</button>'+
-        '</div></div>';
-    }).join('');
-  }).catch(function(e){ toast(e.message); });
+
+async function loadState() {
+  try {
+    const s = await api('/api/state');
+    document.getElementById('login').classList.add('hidden');
+    document.getElementById('app').classList.remove('hidden');
+    document.getElementById('global').value = (s.global || []).join('\\n');
+    renderDevices(s.devices || []);
+  } catch (e) { /* الرسالة ظهرت */ }
 }
-function addUser(){
-  var name = document.getElementById('nameInput').value.trim();
-  var configs = document.getElementById('configsInput').value.trim();
-  if(!name || !configs){ toast('اكتب الاسم والكونفيجات'); return; }
-  api('/api/users','POST',{name:name, configs:configs}).then(function(){
-    document.getElementById('nameInput').value='';
-    document.getElementById('configsInput').value='';
-    toast('تمت الإضافة ✓'); loadUsers();
-  }).catch(function(e){ toast(e.message); });
+
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+function renderDevices(devs) {
+  const el = document.getElementById('devices');
+  if (!devs.length) { el.innerHTML = '<div class="card sub">مفيش أجهزة لسه. أول ما حد يفتح التطبيق، المعرّف بتاعه هيظهر هنا.</div>'; return; }
+  el.innerHTML = devs.map(d => {
+    const badge = d.enabled ? '<span class="badge b-on">متفعّل</span>'
+      : (d.name || d.approvedAt ? '<span class="badge b-off">موقوف</span>' : '<span class="badge b-wait">في الانتظار</span>');
+    const approve = d.enabled ? '' :
+      '<div class="row" style="margin-top:8px"><input type="text" id="nm-' + d.id + '" placeholder="اسم صاحب الجهاز (مثال: ماما)">' +
+      '<button onclick="approve(\'' + d.id + '\')">تفعيل</button></div>';
+    const manage = d.enabled ?
+      '<div class="row" style="margin-top:8px">' +
+      '<button class="ghost" onclick="toggleDev(\'' + d.id + '\', false)">إيقاف مؤقت</button>' +
+      '<button class="danger" onclick="delDev(\'' + d.id + '\')">حذف</button></div>'
+      : (d.name || d.approvedAt ? '<div class="row" style="margin-top:8px">' +
+      '<button class="ghost" onclick="toggleDev(\'' + d.id + '\', true)">تشغيل تاني</button>' +
+      '<button class="danger" onclick="delDev(\'' + d.id + '\')">حذف</button></div>' : '');
+    const extra = '<details><summary>كونفيجات إضافية للجهاز ده بس (اختياري)</summary>' +
+      '<textarea id="cf-' + d.id + '" placeholder="سطر لكل كونفيج">' + esc((d.configs || []).join('\\n')) + '</textarea>' +
+      '<div class="row" style="margin-top:6px"><button class="ghost" onclick="saveDevConfigs(\'' + d.id + '\')">حفظ الإضافية</button></div></details>';
+    return '<div class="dev"><div class="row" style="justify-content:space-between"><b>' + esc(d.name || 'بدون اسم') + '</b>' + badge + '</div>' +
+      '<div class="id">' + d.id + '</div>' + approve + manage + extra + '</div>';
+  }).join('');
 }
-function toggleUser(token, enable){
-  api('/api/users/'+token,'PUT',{enabled:enable}).then(function(){ toast(enable?'تم التفعيل':'تم الإيقاف'); loadUsers(); });
+
+async function approve(id) {
+  const name = document.getElementById('nm-' + id).value.trim();
+  if (!name) { alert('اكتب اسم صاحب الجهاز الأول'); return; }
+  await api('/api/device/approve', 'POST', { id, name });
+  loadState();
 }
-function delUser(token, name){
-  if(!confirm('حذف '+name+'؟ سيتوقف رابطه فوراً.')) return;
-  api('/api/users/'+token,'DELETE').then(function(){ toast('تم الحذف'); loadUsers(); });
+async function toggleDev(id, on) { await api(on ? '/api/device/enable' : '/api/device/disable', 'POST', { id }); loadState(); }
+async function delDev(id) { if (confirm('متأكد إنك عايز تحذف الجهاز ده؟')) { await api('/api/device/delete', 'POST', { id }); loadState(); } }
+async function saveDevConfigs(id) { await api('/api/device/configs', 'POST', { id, configs: document.getElementById('cf-' + id).value }); loadState(); }
+async function saveGlobal() {
+  await api('/api/global', 'POST', { configs: document.getElementById('global').value });
+  const m = document.getElementById('globalMsg');
+  m.textContent = 'اتحفظت ✓'; m.className = 'msg ok';
+  setTimeout(() => { m.textContent = ''; }, 2000);
 }
-function copyLink(link){
-  if(navigator.clipboard){ navigator.clipboard.writeText(link).then(function(){ toast('تم نسخ الرابط ✓'); }); }
-  else { var t=document.createElement('textarea'); t.value=link; document.body.appendChild(t); t.select(); document.execCommand('copy'); document.body.removeChild(t); toast('تم نسخ الرابط ✓'); }
-}
-if(KEY){ api('/api/users','GET').then(showPanel).catch(function(){}); }
 </script>
 </body>
 </html>`;
