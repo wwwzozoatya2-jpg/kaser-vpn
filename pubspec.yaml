@@ -1,7 +1,7 @@
 name: hiddify
 description: Kaser VPN - family VPN client (fork of hiddify-app, GPLv3).
 publish_to: "none"
-version: 5.9.15+50915
+version: 1.0.42+50915
 
 environment:
   sdk: ^3.10.4
