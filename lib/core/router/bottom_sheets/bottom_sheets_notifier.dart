@@ -4,6 +4,7 @@ import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/core/router/bottom_sheets/widgets/quick_settings_modal.dart';
 import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
 import 'package:hiddify/core/router/go_router/go_router_notifier.dart';
+import 'package:hiddify/core/router/secure_screen.dart';
 import 'package:hiddify/features/app_based_routing/model/app_package_info.dart';
 import 'package:hiddify/features/app_based_routing/overview/app_list_share_modal.dart';
 import 'package:hiddify/features/connection/widget/connection_health_sheet.dart';
@@ -66,23 +67,23 @@ class BottomSheetsNotifier extends _$BottomSheetsNotifier {
             message: t.dialogs.confirmation.addProfileByDeepLinkWarning.message(host: _deepLinkHost(url)),
           );
       if (isConfirmed) {
-        await _show(isScrollControlled: true, child: AddProfileModal(url: url));
+        await _show(isScrollControlled: true, child: SecureOverlay(child: AddProfileModal(url: url)));
       }
     } else {
-      await _show(isScrollControlled: true, child: AddProfileModal(url: url));
+      await _show(isScrollControlled: true, child: SecureOverlay(child: AddProfileModal(url: url)));
     }
   }
 
-  Future<void> showProfilesOverview() async => await _show(isScrollControlled: true, child: const ProfilesModal());
+  Future<void> showProfilesOverview() async => await _show(isScrollControlled: true, child: const SecureOverlay(child: ProfilesModal()));
 
   Future<void> showQuickSettings() async => await _show(isScrollControlled: false, child: const QuickSettingsModal());
 
-  Future<void> showLogsShare() async => await _show(isScrollControlled: false, child: const LogsShareModal());
+  Future<void> showLogsShare() async => await _show(isScrollControlled: false, child: const SecureOverlay(child: LogsShareModal()));
 
-  Future<void> showLogsRecent() async => await _show(isScrollControlled: false, child: const LogsRecentModal());
+  Future<void> showLogsRecent() async => await _show(isScrollControlled: false, child: const SecureOverlay(child: LogsRecentModal()));
 
   Future<void> showConnectionHealth() async =>
-      await _show(isScrollControlled: true, child: const ConnectionHealthSheet());
+      await _show(isScrollControlled: true, child: const SecureOverlay(child: ConnectionHealthSheet()));
 
   Future<void> showAppListShare({
     required List<String> added,
