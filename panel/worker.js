@@ -103,6 +103,24 @@ async function rateLimited(env, route, ip, limit, windowSec) {
   return cur.n > limit;
 }
 
+/* ---------------- إشعار الأدمن عند تسجيل جهاز (اختياري) ---------------- */
+
+// لو الأدمن ضاف سرّ NTFY_TOPIC في إعدادات الوركر (نفس مكان ADMIN_KEY)، يوصله إشعار
+// على تطبيق ntfy بكل جهاز جديد بيسجّل أو بيعيد التثبيت. الاسم سرّ عند الأدمن لوحده —
+// مفيش أي توكن جوه الكود ده.
+async function notifyAdmin(env, title, id) {
+  try {
+    const topic = env.NTFY_TOPIC || '';
+    if (!/^[A-Za-z0-9_-]{8,128}$/.test(topic)) return;
+    const body = title + ':\n' + id + '\n\nافتح لوحة التحكم ووافق عليه.';
+    await fetch('https://ntfy.sh/' + topic, {
+      method: 'POST',
+      headers: { 'Title': 'Kaser VPN', 'Tags': 'bell' },
+      body,
+    });
+  } catch (_) { /* الإشعار مش أساسي — فشله ما يوقّفش التسجيل */ }
+}
+
 /* ---------------- تسجيل الأجهزة ---------------- */
 
 async function handleRegister(request, env) {
@@ -133,10 +151,12 @@ async function handleRegister(request, env) {
     existing.name = '';
     existing.reregisteredAt = new Date().toISOString();
     await env.KASER_KV.put(key, JSON.stringify(existing));
+    await notifyAdmin(env, 'جهاز أعاد التثبيت ومحتاج موافقة تانية', id);
     return json({ ok: true, approved: false });
   }
   const dev = { token, name: '', enabled: false, createdAt: new Date().toISOString(), configs: [] };
   await env.KASER_KV.put(key, JSON.stringify(dev));
+  await notifyAdmin(env, 'جهاز جديد بيسجّل', id);
   return json({ ok: true, approved: false });
 }
 
