@@ -33,10 +33,13 @@ jobs:
           ls -la dist
           test -n "$(find dist -name '*.apk' -print -quit)"
 
-      - name: Decode the release keystore
+      - name: Decode the release keystore and convert to JKS
         run: |
           echo "${{ secrets.ANDROID_SIGNING_KEY }}" | base64 --decode > /tmp/kaser-key.p12
-          ls -la /tmp/kaser-key.p12
+          # apksigner cannot decrypt the private key straight from this PKCS12
+          # file (same AGP "bad key during decryption" issue); a true JKS works.
+          keytool -importkeystore             -srckeystore /tmp/kaser-key.p12 -srcstoretype PKCS12             -srcstorepass "${{ secrets.ANDROID_SIGNING_STORE_PASSWORD }}"             -destkeystore /tmp/kaser-key.jks -deststoretype JKS             -deststorepass "${{ secrets.ANDROID_SIGNING_STORE_PASSWORD }}"             -destkeypass "${{ secrets.ANDROID_SIGNING_KEY_PASSWORD }}"
+          ls -la /tmp/kaser-key.jks
 
       - name: Re-sign APKs (v1+v2+v3) and verify
         run: |
@@ -46,7 +49,7 @@ jobs:
           for apk in dist/*.apk; do
             echo "== $apk"
             "$BT/apksigner" sign \
-              --ks /tmp/kaser-key.p12 \
+              --ks /tmp/kaser-key.jks \
               --ks-pass "pass:${{ secrets.ANDROID_SIGNING_STORE_PASSWORD }}" \
               --ks-key-alias "${{ secrets.ANDROID_SIGNING_KEY_ALIAS }}" \
               --key-pass "pass:${{ secrets.ANDROID_SIGNING_KEY_PASSWORD }}" \
