@@ -17,7 +17,8 @@ class SingboxConfigOption with _$SingboxConfigOption {
   const factory SingboxConfigOption({
     required String region,
     required BalancerStrategy balancerStrategy,
-    @Default(DefaultProxy.balance) DefaultProxy defaultProxy,
+    // Kaser: plain first proxy by default instead of the balancer pool.
+    @Default(DefaultProxy.first) DefaultProxy defaultProxy,
     // required bool blockAds,
     @Default(true) bool useSystemTlsEngine,
     required bool executeConfigAsIs,
