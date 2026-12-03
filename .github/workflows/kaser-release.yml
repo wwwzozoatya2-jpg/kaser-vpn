@@ -84,6 +84,12 @@ jobs:
             cp "$f" "dist/$new"
           done
           ls -la dist
+          # Never publish a partial release: the android job has continue-on-error upstream,
+          # so a failed android build must fail here instead of shipping Windows-only.
+          if ! find dist -name '*.apk' | grep -q .; then
+            echo '::error::no APKs collected - refusing to publish a partial release'
+            exit 1
+          fi
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
