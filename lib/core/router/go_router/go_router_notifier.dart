@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hiddify/core/router/go_router/refresh_listenable.dart';
+import 'package:hiddify/core/router/secure_screen.dart';
 import 'package:hiddify/core/router/go_router/routing_config_notifier.dart';
 import 'package:hiddify/core/widget/native_splash.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -23,7 +24,7 @@ class GoRouterNotifer extends _$GoRouterNotifer {
         WidgetsBinding.instance.addPostFrameCallback((_) => NativeSplash.remove());
       }
     });
-    return GoRouter.routingConfig(
+    final router = GoRouter.routingConfig(
       initialLocation: '/home',
       navigatorKey: rootNavKey,
       routingConfig: rConfig,
@@ -33,5 +34,10 @@ class GoRouterNotifer extends _$GoRouterNotifer {
         return const Material();
       },
     );
+    // Kaser VPN: screenshots blocked only on screens exposing config contents
+    router.routeInformationProvider.addListener(() {
+      SecureRoutes.syncLocation(router.routeInformationProvider.value.uri.path);
+    });
+    return router;
   }
 }
