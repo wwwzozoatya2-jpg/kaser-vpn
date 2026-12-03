@@ -48,8 +48,10 @@ void main() {
   });
 
   /// The app's providers with [region] saved. The rules stay alive, as the config options keep them in the app.
-  Future<ProviderContainer> open({Region region = Region.ir}) async {
-    SharedPreferences.setMockInitialValues({'region': region.name});
+  // [migrated] marks the one-time family-safety migration done, as on a phone that already ran 1.0.43;
+  // the key is _kFamilyBlockPref in rules_notifier.dart
+  Future<ProviderContainer> open({Region region = Region.ir, bool migrated = true}) async {
+    SharedPreferences.setMockInitialValues({'region': region.name, if (migrated) 'kaser.family_block_v1': true});
     final container = ProviderContainer(
       overrides: [
         appDirectoriesProvider.overrideWith(() => _Directories(dir)),
@@ -106,7 +108,8 @@ void main() {
   const defaults = [
     'builtin:bypassLan on',
     'builtin:systemDirect off',
-    'builtin:blockAds off',
+    'builtin:blockAds on',
+    'builtin:blockAdult on',
     'builtin:bypassRegion on',
   ];
 
@@ -119,7 +122,12 @@ void main() {
 
     test('leaves the region rule out while the region is Other', () async {
       final container = await open(region: Region.other);
-      expect(current(container), ['builtin:bypassLan on', 'builtin:systemDirect off', 'builtin:blockAds off']);
+      expect(current(container), [
+        'builtin:bypassLan on',
+        'builtin:systemDirect off',
+        'builtin:blockAds on',
+        'builtin:blockAdult on',
+      ]);
     });
   });
 
@@ -135,6 +143,7 @@ void main() {
       ]);
       final container = await open();
       expect(current(container), [
+        'builtin:blockAdult on',
         'a on',
         'builtin:bypassRegion off',
         'builtin:bypassLan off',
@@ -142,6 +151,19 @@ void main() {
         'builtin:systemDirect off',
         'builtin:blockAds on',
       ]);
+    });
+
+    test('the family-safety migration turns ad blocking on once', () async {
+      save([builtin(BuiltinRule.blockAds, enabled: false)]);
+      final container = await open(migrated: false);
+      expect(current(container), [
+        'builtin:bypassLan on',
+        'builtin:systemDirect off',
+        'builtin:blockAdult on',
+        'builtin:bypassRegion on',
+        'builtin:blockAds on',
+      ]);
+      expect(container.read(sharedPreferencesProvider).requireValue.getBool('kaser.family_block_v1'), isTrue);
     });
 
     test("takes each built-in rule's content from the app", () async {
@@ -160,6 +182,7 @@ void main() {
         expect(rule, expected, reason: rule.name);
       }
       expect(current(container), [
+        'builtin:blockAdult on',
         'builtin:bypassLan on',
         'builtin:systemDirect off',
         'builtin:blockAds on',
@@ -173,6 +196,7 @@ void main() {
       expect(current(container), [
         'builtin:bypassLan on',
         'builtin:systemDirect off',
+        'builtin:blockAdult on',
         'builtin:bypassRegion on',
         'a on',
         'builtin:blockAds on',
@@ -190,6 +214,7 @@ void main() {
       ]);
       final container = await open();
       expect(current(container), [
+        'builtin:blockAdult on',
         'builtin:blockAds on',
         'a on',
         'builtin:bypassLan on',
@@ -207,7 +232,13 @@ void main() {
         builtin(BuiltinRule.systemDirect, enabled: true),
       ]);
       final container = await open(region: Region.other);
-      expect(current(container), ['a on', 'builtin:bypassLan on', 'builtin:blockAds off', 'builtin:systemDirect on']);
+      expect(current(container), [
+        'builtin:blockAdult on',
+        'a on',
+        'builtin:bypassLan on',
+        'builtin:blockAds off',
+        'builtin:systemDirect on',
+      ]);
     });
   });
 
@@ -227,11 +258,18 @@ void main() {
       final container = await openSaved();
 
       await changeRegion(container, Region.other);
-      expect(current(container), ['a on', 'builtin:bypassLan on', 'builtin:blockAds off', 'builtin:systemDirect on']);
+      expect(current(container), [
+        'builtin:blockAdult on',
+        'a on',
+        'builtin:bypassLan on',
+        'builtin:blockAds off',
+        'builtin:systemDirect on',
+      ]);
 
       await changeRegion(container, Region.cn);
       expect(current(container), [
         'builtin:bypassRegion on',
+        'builtin:blockAdult on',
         'a on',
         'builtin:bypassLan on',
         'builtin:blockAds off',
@@ -243,6 +281,7 @@ void main() {
       final container = await openSaved();
       await changeRegion(container, Region.cn);
       expect(current(container), [
+        'builtin:blockAdult on',
         'a on',
         'builtin:bypassRegion off',
         'builtin:bypassLan on',
@@ -277,6 +316,7 @@ void main() {
         'builtin:blockAds on',
         'builtin:bypassLan on',
         'builtin:systemDirect off',
+        'builtin:blockAdult on',
         'builtin:bypassRegion on',
       ];
       expect(current(container), expected);
@@ -317,6 +357,7 @@ void main() {
       expect(current(container), [
         'builtin:bypassLan on',
         'builtin:systemDirect off',
+        'builtin:blockAdult on',
         'builtin:bypassRegion on',
         'a on',
         'builtin:blockAds on',
@@ -378,7 +419,7 @@ void main() {
         },
         {
           'list_order': 2,
-          'enabled': false,
+          'enabled': true,
           'name': 'builtin:blockAds',
           'outbound': 'block',
           'rule_set': [
@@ -392,6 +433,13 @@ void main() {
         },
         {
           'list_order': 3,
+          'enabled': true,
+          'name': 'builtin:blockAdult',
+          'outbound': 'block',
+          'rule_set': ['https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/category-porn.srs'],
+        },
+        {
+          'list_order': 4,
           'enabled': true,
           'name': 'builtin:bypassRegion',
           'outbound': 'direct',
@@ -468,10 +516,11 @@ void main() {
 
     testWidgets('marks each built-in rule and names the region rule after the region', (tester) async {
       await show(tester);
-      expect(lock, findsNWidgets(4));
+      expect(lock, findsNWidgets(5));
       expect(find.text('Bypass LAN'), findsOneWidget);
       expect(find.text('Android services'), findsOneWidget);
       expect(find.text('Ads and malware'), findsOneWidget);
+      expect(find.text('حظر المواقع الإباحية'), findsOneWidget);
       expect(find.text('Sites in Iran'), findsOneWidget);
     });
 
@@ -506,14 +555,14 @@ void main() {
       await tester.tap(find.text('Other').last);
       await tester.pumpAndSettle();
       expect(find.textContaining('Sites in'), findsNothing);
-      expect(lock, findsNWidgets(3));
+      expect(lock, findsNWidgets(4));
 
       await tester.tap(find.text('Region'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('China').last);
       await tester.pumpAndSettle();
       expect(find.text('Sites in China'), findsOneWidget);
-      expect(lock, findsNWidgets(4));
+      expect(lock, findsNWidgets(5));
     });
   });
 }
