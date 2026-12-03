@@ -106,7 +106,11 @@ class ProxiesOverviewPage extends HookConsumerWidget with PresLogger {
                   // columns wide enough for a proxy's name: two on a usual window, more only when wider
                   final crossAxisCount = PlatformUtils.isMobile && width < 600 ? 1 : max(1, (width / 420).floor());
                   // the proxies in use, then, folded, the ones keep top left at rest
-                  final inUse = group.items.where((e) => !e.resting).toList();
+                  // Kaser VPN: the core's own balancers (lowest, balance) stay out of
+                  // the list; picking by hand is over the real configs only.
+                  final inUse = group.items
+                      .where((e) => !e.resting && e.tag != lowestGroupTag && e.tag != balanceGroupTag)
+                      .toList();
                   final resting = group.items.where((e) => e.resting).toList();
                   final listed = inUse.where((e) => e.tag != lowestGroupTag && e.tag != balanceGroupTag).length;
                   Widget grid(List<OutboundInfo> items) => SliverGrid.builder(
