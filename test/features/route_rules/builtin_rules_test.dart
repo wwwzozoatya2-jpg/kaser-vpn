@@ -10,6 +10,7 @@ import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/model/directories.dart';
 import 'package:hiddify/core/model/region.dart';
 import 'package:hiddify/core/preferences/preferences_provider.dart';
+import 'package:hiddify/features/route_rules/model/family_block_level.dart';
 import 'package:hiddify/features/route_rules/notifier/rules_notifier.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/features/settings/overview/sections/routing_options_page.dart';
@@ -50,8 +51,12 @@ void main() {
   /// The app's providers with [region] saved. The rules stay alive, as the config options keep them in the app.
   // [migrated] marks the one-time family-safety migration done, as on a phone that already ran 1.0.43;
   // the key is _kFamilyBlockPref in rules_notifier.dart
-  Future<ProviderContainer> open({Region region = Region.ir, bool migrated = true}) async {
-    SharedPreferences.setMockInitialValues({'region': region.name, if (migrated) 'kaser.family_block_v1': true});
+  Future<ProviderContainer> open({Region region = Region.ir, bool migrated = true, FamilyBlockLevel? level}) async {
+    SharedPreferences.setMockInitialValues({
+      'region': region.name,
+      if (migrated) 'kaser.family_block_v1': true,
+      if (level != null) 'family-block-level': level.name,
+    });
     final container = ProviderContainer(
       overrides: [
         appDirectoriesProvider.overrideWith(() => _Directories(dir)),
@@ -369,6 +374,74 @@ void main() {
     });
   });
 
+  group('the protection level', () {
+    /// Like [changeRegion]: the notifier saves the list after a level change without
+    /// being awaited, so this waits for that save.
+    Future<void> changeLevel(ProviderContainer container, FamilyBlockLevel level) async {
+      if (file.existsSync()) file.setLastModifiedSync(DateTime(2000));
+      await container.read(ConfigOptions.familyBlockLevel.notifier).update(level);
+      final expected = RouteRule(rules: container.read(rulesNotifierProvider)).writeToBuffer();
+      for (var i = 0; i < 200; i++) {
+        if (file.existsSync() && file.lastModifiedSync().year > 2000 && listEquals(file.readAsBytesSync(), expected)) {
+          // the content is in; give the write time to close the file
+          return Future<void>.delayed(const Duration(milliseconds: 50));
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      fail('the list was not saved after the level change');
+    }
+
+    test('off stops the family rules, low blocks adult sites only, high widens the lists', () async {
+      final container = await open();
+
+      await changeLevel(container, FamilyBlockLevel.off);
+      expect(current(container), [
+        'builtin:bypassLan on',
+        'builtin:systemDirect off',
+        'builtin:blockAds off',
+        'builtin:blockAdult off',
+        'builtin:bypassRegion on',
+      ]);
+
+      await changeLevel(container, FamilyBlockLevel.low);
+      expect(current(container), [
+        'builtin:bypassLan on',
+        'builtin:systemDirect off',
+        'builtin:blockAds off',
+        'builtin:blockAdult on',
+        'builtin:bypassRegion on',
+      ]);
+
+      await changeLevel(container, FamilyBlockLevel.high);
+      final rules = container.read(rulesNotifierProvider);
+      final ads = rules.firstWhere((rule) => rule.name == 'builtin:blockAds');
+      final adult = rules.firstWhere((rule) => rule.name == 'builtin:blockAdult');
+      expect(ads.enabled, isTrue);
+      expect(
+        ads.ruleSets,
+        contains('https://raw.githubusercontent.com/hiddify/hiddify-geo/rule-set/block/geosite-category-ads-all.srs'),
+      );
+      expect(adult.enabled, isTrue);
+      expect(adult.ruleSets.length, 2);
+
+      await changeLevel(container, FamilyBlockLevel.medium);
+      expect(current(container), defaults);
+    });
+
+    test('a saved list keeps the level switch, and a missing family rule starts by the level', () async {
+      save([custom('a')]);
+      final container = await open(level: FamilyBlockLevel.low);
+      expect(current(container), [
+        'builtin:bypassLan on',
+        'builtin:systemDirect off',
+        'builtin:blockAds off',
+        'builtin:blockAdult on',
+        'builtin:bypassRegion on',
+        'a on',
+      ]);
+    });
+  });
+
   test('the core gets each built-in rule in the shape it reads', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
@@ -422,8 +495,9 @@ void main() {
           'enabled': true,
           'name': 'builtin:blockAds',
           'outbound': 'block',
+          // the medium level's form: the moderate ad list, not the full one
           'rule_set': [
-            '$geo/block/geosite-category-ads-all.srs',
+            'https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-category-ads.srs',
             '$geo/block/geosite-malware.srs',
             '$geo/block/geosite-phishing.srs',
             '$geo/block/geosite-cryptominers.srs',
