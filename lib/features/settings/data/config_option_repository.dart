@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:hiddify/core/model/optional_range.dart';
 import 'package:hiddify/core/model/region.dart';
+import 'package:hiddify/features/route_rules/model/family_block_level.dart';
 import 'package:hiddify/core/utils/exception_handler.dart';
 import 'package:hiddify/core/utils/json_converters.dart';
 import 'package:hiddify/core/utils/preferences_utils.dart';
@@ -53,7 +54,15 @@ abstract class ConfigOptions {
     mapTo: (value) => value.name,
   );
   static final useSystemTlsEngine = PreferencesNotifier.create<bool, bool>("use-system-tls-engine", true);
-  // static final blockAds = PreferencesNotifier.create<bool, bool>("block-ads", false);
+  // Kaser: the family protection level; it switches the built-in family block rules
+  // and widens or narrows their lists. Medium by default, so protection is on from
+  // the first run with nothing to set up.
+  static final familyBlockLevel = PreferencesNotifier.create<FamilyBlockLevel, String>(
+    "family-block-level",
+    FamilyBlockLevel.medium,
+    mapFrom: (value) => FamilyBlockLevel.values.asNameMap()[value] ?? FamilyBlockLevel.medium,
+    mapTo: (value) => value.name,
+  );
   static final logLevel = PreferencesNotifier.create<LogLevel, String>(
     "log-level",
     LogLevel.warn,
@@ -477,7 +486,7 @@ abstract class ConfigOptions {
     "region": region,
     "balancer-strategy": balancerStrategy,
     "default-proxy": defaultProxy,
-    // "block-ads": blockAds,
+    "family-block-level": familyBlockLevel,
     "use-system-tls-engine": useSystemTlsEngine,
     "service-mode": serviceMode,
     "log-level": logLevel,
