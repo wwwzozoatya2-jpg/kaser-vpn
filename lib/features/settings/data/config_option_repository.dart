@@ -39,8 +39,10 @@ abstract class ConfigOptions {
 
   static final defaultProxy = PreferencesNotifier.create<DefaultProxy, String>(
     "default-proxy",
-    DefaultProxy.balance,
-    mapFrom: (value) => DefaultProxy.values.firstWhere((e) => e.key == value, orElse: () => DefaultProxy.balance),
+    // Kaser: start on the profile's first proxy, a plain outbound. The balancer
+    // pool (balance / lowest) can fail closed on some networks and kill all traffic.
+    DefaultProxy.first,
+    mapFrom: (value) => DefaultProxy.values.firstWhere((e) => e.key == value, orElse: () => DefaultProxy.first),
     mapTo: (value) => value.key,
   );
 
