@@ -90,6 +90,23 @@ jobs:
             echo '::error::no APKs collected - refusing to publish a partial release'
             exit 1
           fi
+      - name: Verify APKs (signature + alignment)
+        shell: bash
+        run: |
+          set -euo pipefail
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          echo "Using build-tools: $BT"
+          for apk in dist/*.apk; do
+            echo "== $apk"
+            "$BT/zipalign" -c -p 4 "$apk"
+            # --min-sdk-version 18 forces real v1 (JAR) verification; without it
+            # apksigner defers to v2/v3 and reports v1:false even when present.
+            "$BT/apksigner" verify --min-sdk-version 18 --print-certs -v "$apk" > verify.txt
+            cat verify.txt
+            grep -q "Verified using v1 scheme (JAR signing): true" verify.txt
+            grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" verify.txt
+          done
+
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
