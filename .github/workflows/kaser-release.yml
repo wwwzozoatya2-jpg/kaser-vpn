@@ -6,7 +6,7 @@ on:
       tag:
         description: 'Release tag (bump the default after every release)'
         required: true
-        default: 'v1.0.41'
+        default: 'v1.0.42'
 
 jobs:
   build-number:
@@ -16,9 +16,14 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       build: ${{ steps.calc.outputs.build }}
+      name: ${{ steps.calc.outputs.name }}
     steps:
       - id: calc
-        run: echo "build=$((50915000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_OUTPUT"
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          echo "build=$((50915000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_OUTPUT"
+          echo "name=${TAG#v}" >> "$GITHUB_OUTPUT"
 
   android:
     needs: build-number
@@ -31,6 +36,7 @@ jobs:
       targets: '["apk"]'
       generated-code: false
       build-number: ${{ needs.build-number.outputs.build }}
+      version-name: ${{ needs.build-number.outputs.name }}
     secrets: inherit
 
   windows:
