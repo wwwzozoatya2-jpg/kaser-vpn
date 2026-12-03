@@ -3,6 +3,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
+import 'package:hiddify/features/route_rules/model/family_block_level.dart';
 import 'package:hiddify/features/route_rules/notifier/rules_notifier.dart';
 import 'package:hiddify/features/route_rules/widget/setting_detail_chips.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
@@ -139,8 +140,23 @@ class RuleTile extends HookConsumerWidget {
               ),
               trailing: Switch(
                 value: rule.enabled,
-                onChanged: (value) async =>
-                    await ref.read(rulesNotifierProvider.notifier).updateEnabled(value, rule.listOrder),
+                onChanged: (value) async {
+                  // Kaser: the family rules' switches move the protection level: the
+                  // adult rule between off and medium, the ad rule between low and medium
+                  if (builtin == BuiltinRule.blockAdult) {
+                    await ref
+                        .read(ConfigOptions.familyBlockLevel.notifier)
+                        .update(value ? FamilyBlockLevel.medium : FamilyBlockLevel.off);
+                    return;
+                  }
+                  if (builtin == BuiltinRule.blockAds) {
+                    await ref
+                        .read(ConfigOptions.familyBlockLevel.notifier)
+                        .update(value ? FamilyBlockLevel.medium : FamilyBlockLevel.low);
+                    return;
+                  }
+                  await ref.read(rulesNotifierProvider.notifier).updateEnabled(value, rule.listOrder);
+                },
               ),
             ),
             SettingDetailChips<MapEntry>(
