@@ -2,6 +2,11 @@ name: Kaser VPN Release
 
 on:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (bump the default after every release)'
+        required: true
+        default: 'v1.0.39'
 
 jobs:
   android:
@@ -110,8 +115,8 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.${{ github.run_number + 1 }}
-          name: Kaser VPN v1.0.${{ github.run_number + 1 }}
+          tag_name: ${{ inputs.tag }}
+          name: Kaser VPN ${{ inputs.tag }}
           files: dist/*
           draft: false
           prerelease: false
