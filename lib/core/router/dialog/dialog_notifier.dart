@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:hiddify/core/preferences/actions_at_closing.dart';
 import 'package:hiddify/core/router/dialog/widgets/action_at_closing_dialog.dart';
+import 'package:hiddify/core/router/secure_screen.dart';
 import 'package:hiddify/core/router/dialog/widgets/admin_bg_service_dialogs.dart';
 import 'package:hiddify/core/router/dialog/widgets/chain_license_dialog.dart';
 import 'package:hiddify/core/router/dialog/widgets/confirmation_dialog.dart';
@@ -100,13 +101,13 @@ class DialogNotifier extends _$DialogNotifier {
     required String configHint,
   }) async {
     return await _show<void>(
-      ShareProfileDialog(name: name, loadConfig: loadConfig, title: title, configHint: configHint, configQr: true),
+      SecureOverlay(child: ShareProfileDialog(name: name, loadConfig: loadConfig, title: title, configHint: configHint, configQr: true)),
     );
   }
 
   /// Shows [link] as a QR code that the copy button also copies.
   Future<void> showQrCode(String link, {required String title}) async {
-    return await _show<void>(QrCodeDialog(link, title: title, link: link));
+    return await _show<void>(SecureOverlay(child: QrCodeDialog(link, title: title, link: link)));
   }
 
   /// [link] only for a profile that has one; [loadConfig] builds its configuration JSON.
@@ -115,7 +116,7 @@ class DialogNotifier extends _$DialogNotifier {
     required Future<String> Function() loadConfig,
     String? link,
   }) async {
-    return await _show<void>(ShareProfileDialog(name: name, link: link, loadConfig: loadConfig));
+    return await _show<void>(SecureOverlay(child: ShareProfileDialog(name: name, link: link, loadConfig: loadConfig)));
   }
 
   /// [onPick] when the user just picked proxy mode: the dialog then offers not to show again.
