@@ -7,7 +7,9 @@ import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/preferences/general_preferences.dart';
 import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
 import 'package:hiddify/features/auto_start/notifier/auto_start_notifier.dart';
+import 'package:flutter/services.dart';
 import 'package:hiddify/features/common/general_pref_tiles.dart';
+import 'package:hiddify/features/kaser/kaser_device.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/features/settings/widget/preference_tile.dart';
 import 'package:hiddify/hiddifycore/core_interface/core_interface_mobile.dart';
@@ -29,6 +31,24 @@ class GeneralPage extends HookConsumerWidget {
           const LocalePrefTile(),
           const ThemeModePrefTile(),
           const EnableAnalyticsPrefTile(),
+          // Kaser: the device ID stays reachable here after the home card hides on activation.
+          switch (ref.watch(kaserIdentityProvider)) {
+            AsyncData(:final value) => ListTile(
+                leading: const Icon(Icons.verified_user_outlined),
+                title: const Text('معرّف جهازك', textDirection: TextDirection.rtl),
+                subtitle: Text(
+                  KaserDeviceCard.groupedId(value.id),
+                  textDirection: TextDirection.ltr,
+                  style: const TextStyle(fontFamily: 'monospace', letterSpacing: 1),
+                ),
+                onTap: () {
+                  Clipboard.setData(ClipboardData(text: value.id));
+                  ScaffoldMessenger.of(context)
+                      .showSnackBar(const SnackBar(content: Text('اتنسخ ✓'), duration: Duration(seconds: 1)));
+                },
+              ),
+            _ => const SizedBox.shrink(),
+          },
           SwitchListTile.adaptive(
             title: Text(t.pages.settings.general.reduceAnimations),
             subtitle: Text(t.pages.settings.general.reduceAnimationsMsg),
