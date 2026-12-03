@@ -1,0 +1,75 @@
+name: Kaser VPN Re-sign Release
+
+# Fast path: re-sign the already-built APKs of an existing release with all
+# signature schemes (v1+v2+v3) and publish them as a new release, without a
+# full Flutter rebuild. Use when the packaging (not the code) must change.
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_tag:
+        description: 'Release tag to take the binaries from'
+        required: true
+        default: 'v1.0.37'
+      new_tag:
+        description: 'Tag for the re-signed release'
+        required: true
+        default: 'v1.0.38'
+
+jobs:
+  resign:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - name: Download binaries from the source release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          gh release download "${{ inputs.source_tag }}" --dir dist --pattern '*'
+          ls -la dist
+          test -n "$(find dist -name '*.apk' -print -quit)"
+
+      - name: Decode the release keystore
+        run: |
+          echo "${{ secrets.ANDROID_SIGNING_KEY }}" | base64 --decode > /tmp/kaser-key.p12
+          ls -la /tmp/kaser-key.p12
+
+      - name: Re-sign APKs (v1+v2+v3) and verify
+        run: |
+          set -euo pipefail
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          echo "Using build-tools: $BT"
+          for apk in dist/*.apk; do
+            echo "== $apk"
+            "$BT/apksigner" sign \
+              --ks /tmp/kaser-key.p12 \
+              --ks-pass "pass:${{ secrets.ANDROID_SIGNING_STORE_PASSWORD }}" \
+              --ks-key-alias "${{ secrets.ANDROID_SIGNING_KEY_ALIAS }}" \
+              --key-pass "pass:${{ secrets.ANDROID_SIGNING_KEY_PASSWORD }}" \
+              --v1-signing-enabled true \
+              --v2-signing-enabled true \
+              --v3-signing-enabled true \
+              --out "$apk.signed" "$apk"
+            mv "$apk.signed" "$apk"
+            "$BT/zipalign" -c -p 4 "$apk"
+            # --min-sdk-version 18 forces real v1 (JAR) verification; without it
+            # apksigner defers to v2/v3 and reports v1:false even when present.
+            "$BT/apksigner" verify --min-sdk-version 18 --print-certs -v "$apk" | tee verify.txt
+            grep -q "Verified using v1 scheme (JAR signing): true" verify.txt
+            grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" verify.txt
+          done
+          rm -f verify.txt
+          sha256sum dist/* > dist/SHA256SUMS.txt
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.new_tag }}
+          name: Kaser VPN ${{ inputs.new_tag }}
+          files: dist/*
+          draft: false
+          prerelease: false
