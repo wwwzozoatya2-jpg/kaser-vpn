@@ -53,8 +53,6 @@ class MainActivity : FlutterFragmentActivity(), ServiceConnection.Callback {
     override fun onCreate(savedInstanceState: Bundle?) {
         Application.initialize(this)
         super.onCreate(savedInstanceState)
-        // Kaser VPN: no screenshots, no screen recording, no recents thumbnail anywhere in the app
-        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         // Kaser VPN: only the official release signature runs; a re-signed clone exits
         if (!isReleaseSignature()) {
             finishAffinity()
@@ -68,6 +66,25 @@ class MainActivity : FlutterFragmentActivity(), ServiceConnection.Callback {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        // Kaser VPN: Flutter blocks screenshots per screen (config contents only)
+        io.flutter.plugin.common.MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "kaser.vpn/secure",
+        ).setMethodCallHandler { call, result ->
+            if (call.method == "setSecure") {
+                val secure = call.argument<Boolean>("secure") ?: false
+                runOnUiThread {
+                    if (secure) {
+                        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                    } else {
+                        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                    }
+                }
+                result.success(null)
+            } else {
+                result.notImplemented()
+            }
+        }
         instance = this
         reconnect()
         flutterEngine.plugins.add(MethodHandler(lifecycleScope))
