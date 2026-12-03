@@ -65,7 +65,11 @@ class AppUpdateNotifier extends _$AppUpdateNotifier with AppLogger {
           (remote) {
             try {
               final latestVersion = Version.parse(remote.version);
-              final currentVersion = Version.parse(appInfo.version);
+              // Kaser bridge: builds up to v1.0.41 report versionName 5.9.15 (the upstream line),
+              // which no 1.0.x release tag can ever exceed. Treat that line as 1.0.41 so those
+              // installs are offered every newer release.
+              final currentVersion =
+                  appInfo.version.startsWith('5.9.') ? Version(1, 0, 41) : Version.parse(appInfo.version);
               if (latestVersion > currentVersion) {
                 if (remote.version == _ignoreReleasePref.read()) {
                   loggy.debug("ignored release [${remote.version}]");
