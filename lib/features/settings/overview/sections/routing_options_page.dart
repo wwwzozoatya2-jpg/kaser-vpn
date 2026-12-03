@@ -15,6 +15,7 @@ import 'package:hiddify/features/app_based_routing/model/pkg_flag.dart';
 import 'package:hiddify/features/app_based_routing/overview/app_based_routing_notifier.dart';
 import 'package:hiddify/features/app_based_routing/overview/app_list_notifier.dart';
 import 'package:hiddify/features/app_based_routing/overview/auto_selection_notifier.dart';
+import 'package:hiddify/features/route_rules/model/family_block_level.dart';
 import 'package:hiddify/features/route_rules/notifier/rules_notifier.dart';
 import 'package:hiddify/features/route_rules/widget/rule_tile.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
@@ -498,6 +499,17 @@ class _PinnedOptions extends ConsumerWidget {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
+        // Kaser: family protection first; Arabic, like the rest of the Kaser interface
+        _MenuOption(
+          title: 'حماية العائلة',
+          subtitle: 'حظر الإعلانات والمواقع غير اللائقة على كل أجهزة العائلة',
+          selected: ref.watch(ConfigOptions.familyBlockLevel),
+          choices: FamilyBlockLevel.values,
+          present: (value) => value.presentName,
+          onSelected: ref.read(ConfigOptions.familyBlockLevel.notifier).update,
+          describe: (value) => value.description,
+        ),
+        divider,
         _MenuOption(
           title: routing.balancerStrategy.title,
           selected: ref.watch(ConfigOptions.balancerStrategy),
