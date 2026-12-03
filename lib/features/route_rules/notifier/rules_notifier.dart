@@ -11,6 +11,7 @@ import 'package:hiddify/core/model/region.dart';
 import 'package:hiddify/core/notification/in_app_notification_controller.dart';
 import 'package:hiddify/core/preferences/preferences_provider.dart';
 import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
+import 'package:hiddify/features/route_rules/model/family_block_level.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/hiddifycore/generated/v2/config/route_rule.pb.dart';
 import 'package:hiddify/utils/utils.dart';
@@ -147,10 +148,12 @@ enum BuiltinRule {
         ],
       ),
     },
+    // Kaser: the medium level's form, a moderate ad list, so sites rarely complain
+    // about an ad blocker; the full list is the high level's (see ruleAtLevel)
     blockAds => Rule(
       outbound: Outbound.block,
       ruleSets: [
-        '$_geoUrl/block/geosite-category-ads-all.srs',
+        '$_geositeUrl/geosite-category-ads.srs',
         '$_geoUrl/block/geosite-malware.srs',
         '$_geoUrl/block/geosite-phishing.srs',
         '$_geoUrl/block/geosite-cryptominers.srs',
@@ -167,6 +170,34 @@ enum BuiltinRule {
       ruleSets: ['$_geoUrl/country/geosite-{region}.srs', '$_geoUrl/country/geoip-{region}.srs'],
     ),
   }..name = key;
+
+  /// The rule's content at a family protection level: medium is the constant form;
+  /// high widens the ad list to the full one and adds a second adult list. Off and
+  /// low keep the medium content; the level switches the rules instead.
+  Rule ruleAtLevel(FamilyBlockLevel level) {
+    if (level != FamilyBlockLevel.high) return rule;
+    return switch (this) {
+      blockAds => Rule(
+        outbound: Outbound.block,
+        ruleSets: [
+          '$_geoUrl/block/geosite-category-ads-all.srs',
+          '$_geoUrl/block/geosite-malware.srs',
+          '$_geoUrl/block/geosite-phishing.srs',
+          '$_geoUrl/block/geosite-cryptominers.srs',
+          '$_geoUrl/block/geoip-malware.srs',
+          '$_geoUrl/block/geoip-phishing.srs',
+        ],
+      )..name = key,
+      blockAdult => Rule(
+        outbound: Outbound.block,
+        ruleSets: [
+          '$_metaGeoUrl/geosite/category-porn.srs',
+          '$_geositeUrl/geosite-category-porn.srs',
+        ],
+      )..name = key,
+      _ => rule,
+    };
+  }
 }
 
 @riverpod
@@ -181,6 +212,12 @@ class RulesNotifier extends _$RulesNotifier with AppLogger {
     // default one, so it keeps the default order (the intro sets the region on a new install)
     ref.listen(ConfigOptions.region, (_, _) async {
       state = _withBuiltins(file.existsSync() ? state : []);
+      await _updateFile();
+    });
+    // Kaser: the protection level switches the family rules and widens or narrows
+    // their lists; the switches stay the user's between level changes
+    ref.listen(ConfigOptions.familyBlockLevel, (_, level) async {
+      _applyFamilyLevel(level);
       await _updateFile();
     });
     final initial = _withBuiltins(file.existsSync() ? RouteRule.fromBuffer(file.readAsBytesSync()).rules : []);
@@ -203,6 +240,7 @@ class RulesNotifier extends _$RulesNotifier with AppLogger {
   /// first, as in a new list. The region rule does nothing while the region is Other, so it's left out then.
   List<Rule> _withBuiltins(List<Rule> saved) {
     final region = ref.read(ConfigOptions.region);
+    final familyLevel = ref.read(ConfigOptions.familyBlockLevel);
     // the built-ins the list needs, in their own order; each one found in the saved list is crossed off
     final missing = {
       for (final builtin in BuiltinRule.values)
@@ -214,13 +252,41 @@ class RulesNotifier extends _$RulesNotifier with AppLogger {
       if (builtin == null) {
         rules.add(rule);
       } else if (missing.remove(builtin)) {
-        rules.add(builtin.rule..enabled = rule.enabled);
+        rules.add(builtin.ruleAtLevel(familyLevel)..enabled = rule.enabled);
       }
     }
     return _updateListOrder([
-      for (final builtin in missing) builtin.rule..enabled = builtin.enabledByDefault,
+      for (final builtin in missing) builtin.ruleAtLevel(familyLevel)..enabled = _defaultEnabled(builtin, familyLevel),
       ...rules,
     ]);
+  }
+
+  /// The switch a missing built-in starts with. The family rules follow the
+  /// protection level, so a fresh list at off or low starts with them switched out.
+  bool _defaultEnabled(BuiltinRule builtin, FamilyBlockLevel level) {
+    if (builtin == BuiltinRule.blockAds) return level == FamilyBlockLevel.medium || level == FamilyBlockLevel.high;
+    if (builtin == BuiltinRule.blockAdult) return level != FamilyBlockLevel.off;
+    return builtin.enabledByDefault;
+  }
+
+  /// The family rules' switches and content at [level]: off stops both, low blocks
+  /// adult sites only, medium adds moderate ad blocking, high widens both lists.
+  void _applyFamilyLevel(FamilyBlockLevel level) {
+    final adsOn = level == FamilyBlockLevel.medium || level == FamilyBlockLevel.high;
+    final adultOn = level != FamilyBlockLevel.off;
+    state = [
+      for (final rule in state)
+        if (BuiltinRule.of(rule) == BuiltinRule.blockAds)
+          BuiltinRule.blockAds.ruleAtLevel(level)
+            ..enabled = adsOn
+            ..listOrder = rule.listOrder
+        else if (BuiltinRule.of(rule) == BuiltinRule.blockAdult)
+          BuiltinRule.blockAdult.ruleAtLevel(level)
+            ..enabled = adultOn
+            ..listOrder = rule.listOrder
+        else
+          rule,
+    ];
   }
 
   /// A new rule goes first, so it's checked before every other rule.
