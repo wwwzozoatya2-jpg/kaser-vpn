@@ -9,6 +9,7 @@ import 'package:hiddify/core/directories/directories_provider.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/model/region.dart';
 import 'package:hiddify/core/notification/in_app_notification_controller.dart';
+import 'package:hiddify/core/preferences/preferences_provider.dart';
 import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/hiddifycore/generated/v2/config/route_rule.pb.dart';
@@ -20,12 +21,21 @@ part 'rules_notifier.g.dart';
 const _geoUrl = 'https://raw.githubusercontent.com/hiddify/hiddify-geo/rule-set';
 const _geositeUrl = 'https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set';
 
+/// The mainstream sing-box rule-set mirror (updated daily); the adult list is not in hiddify-geo.
+const _metaGeoUrl = 'https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo';
+
+/// Marks the one-time family-safety migration done in [RulesNotifier.build].
+const _kFamilyBlockPref = 'kaser.family_block_v1';
+
 /// Rules the app ships with, in the order a new list starts with. They are always in the list: the user can
 /// only switch and move them, and their content comes from here, so an update can change it.
 enum BuiltinRule {
   bypassLan(enabledByDefault: true),
   systemDirect(enabledByDefault: false),
-  blockAds(enabledByDefault: false),
+  // Kaser family safety: ads/malware and adult blocking ship ON, so a new install is protected
+  // with no setup. The switches stay available in the rules list.
+  blockAds(enabledByDefault: true),
+  blockAdult(enabledByDefault: true),
   bypassRegion(enabledByDefault: true);
 
   const BuiltinRule({required this.enabledByDefault});
@@ -50,6 +60,8 @@ enum BuiltinRule {
       TargetPlatform.linux => t.pages.settings.routing.builtinRules.systemDirect.linux,
     },
     blockAds => t.pages.settings.routing.builtinRules.blockAds,
+    // hardcoded like the Kaser card: the slang files have no key for it and the app is Arabic-first
+    blockAdult => 'حظر المواقع الإباحية',
     bypassRegion => t.pages.settings.routing.builtinRules.bypassRegion(region: region.presentName(t)),
   };
 
@@ -146,6 +158,10 @@ enum BuiltinRule {
         '$_geoUrl/block/geoip-phishing.srs',
       ],
     ),
+    blockAdult => Rule(
+      outbound: Outbound.block,
+      ruleSets: ['$_metaGeoUrl/geosite/category-porn.srs'],
+    ),
     bypassRegion => Rule(
       outbound: Outbound.direct,
       ruleSets: ['$_geoUrl/country/geosite-{region}.srs', '$_geoUrl/country/geoip-{region}.srs'],
@@ -167,7 +183,20 @@ class RulesNotifier extends _$RulesNotifier with AppLogger {
       state = _withBuiltins(file.existsSync() ? state : []);
       await _updateFile();
     });
-    return _withBuiltins(file.existsSync() ? RouteRule.fromBuffer(file.readAsBytesSync()).rules : []);
+    final initial = _withBuiltins(file.existsSync() ? RouteRule.fromBuffer(file.readAsBytesSync()).rules : []);
+    // Kaser family safety (1.0.43): phones that saved the list while ads blocking still defaulted
+    // to off are switched on once; after that the toggles are the user's again.
+    final prefs = ref.read(sharedPreferencesProvider).requireValue;
+    if (!(prefs.getBool(_kFamilyBlockPref) ?? false)) {
+      prefs.setBool(_kFamilyBlockPref, true);
+      for (final rule in initial) {
+        if (rule.name == BuiltinRule.blockAds.key || rule.name == BuiltinRule.blockAdult.key) {
+          rule.enabled = true;
+        }
+      }
+      Future(() => _updateFile());
+    }
+    return initial;
   }
 
   /// Every built-in rule once, with the app's content and the user's switch and place; the ones missing go
