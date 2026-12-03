@@ -1,0 +1,96 @@
+name: Kaser VPN Release
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  android:
+    # Reuses the upstream reusable workflow: signed release APKs (arm64, arm7, x86_64,
+    # universal) when the ANDROID_SIGNING_* repo secrets are set, artifact "android-apk".
+    uses: ./.github/workflows/build-android.yml
+    with:
+      release: true
+      channel: prod
+      targets: '["apk"]'
+      generated-code: false
+    secrets: inherit
+
+  windows:
+    # Inline, unsigned packaging: the reusable build-windows.yml hard-requires a code-signing
+    # certificate. WINDOWS_PACKAGE_HOOK stays empty without WINDOWS_SIGN_BACKEND, so
+    # fastforge packages unsigned exe + portable zip.
+    name: windows-x64
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      CHANNEL: prod
+      SENTRY_DSN: ''
+      IS_GITHUB_ACTIONS: 1
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: ./.github/actions/setup-flutter
+        with:
+          platform: windows
+          generated-code: false
+
+      - name: Build the portable zip
+        run: make windows-zip-release
+
+      - name: Package Setup.exe
+        run: make windows-exe-release
+
+      - name: Collect the packages
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path out -Force | Out-Null
+          $names = [ordered]@{
+            exe  = 'KaserVPN-Windows-Setup-x64.exe'
+            zip  = 'KaserVPN-Windows-Portable-x64.zip'
+          }
+          foreach ($ext in $names.Keys) {
+            $files = Get-ChildItem -Path dist -Recurse -File | Where-Object { $_.Extension -ieq ".$ext" }
+            if (-not $files) { Write-Error "No *.$ext under dist"; exit 1 }
+            foreach ($file in $files) {
+              Move-Item -Path $file.FullName -Destination (Join-Path out $names[$ext]) -Force
+            }
+          }
+          Get-ChildItem -Path out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: out
+          compression-level: 0
+          if-no-files-found: error
+
+  release:
+    needs: [android, windows]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Collect and rename
+        shell: bash
+        run: |
+          mkdir -p dist
+          find artifacts -type f \( -name '*.apk' -o -name '*.exe' -o -name '*.zip' \) | while read f; do
+            base=$(basename "$f")
+            new=$(echo "$base" | sed 's/Hiddify/KaserVPN/g; s/hiddify/kaservpn/g')
+            cp "$f" "dist/$new"
+          done
+          ls -la dist
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: Kaser VPN v1.0.${{ github.run_number }}
+          files: dist/*
+          draft: false
+          prerelease: false
