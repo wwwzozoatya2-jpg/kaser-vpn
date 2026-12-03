@@ -112,7 +112,17 @@ jobs:
           build: ${{ inputs.build-number }}
 
       - name: Build
-        run: make android-${{ matrix.target }}-release
+        shell: bash
+        # Maven Central rate-limits shared runner IPs (HTTP 429) often enough that a single
+        # attempt is flaky; retry with a cooldown — gradle keeps what it already downloaded.
+        run: |
+          for i in 1 2 3; do
+            if make android-${{ matrix.target }}-release; then exit 0; fi
+            echo "::warning::build attempt $i failed; cooling down before retry"
+            sleep 90
+          done
+          echo "::error::build failed after 3 attempts"
+          exit 1
 
       - name: Upload debug symbols to Sentry
         if: inputs.release && inputs.upload-symbols
