@@ -93,7 +93,7 @@ jobs:
           keytool -importkeystore \
             -srckeystore android/key.p12 -srcstoretype PKCS12 -srcstorepass "$STORE_PASSWORD" \
             -destkeystore android/key.jks -deststoretype JKS \
-            -deststorepass "$STORE_PASSWORD" -destkeypass "$KEY_PASSWORD" -destalias "$KEY_ALIAS"
+            -deststorepass "$STORE_PASSWORD" -destkeypass "$KEY_PASSWORD"
           rm android/key.p12
           printf '%s=%s\n' \
             storeFile "$PWD/android/key.jks" \
