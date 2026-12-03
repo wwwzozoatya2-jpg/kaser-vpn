@@ -9,6 +9,9 @@ inputs:
   build:
     description: The build number. Empty - the next one (next-build-number), for a build outside build.yml.
     default: ''
+  name:
+    description: The version name (pubspec's part before the +). Empty - pubspec's name stays.
+    default: ''
 
 runs:
   using: composite
@@ -20,10 +23,15 @@ runs:
     - shell: bash
       env:
         BUILD: ${{ inputs.build || steps.next.outputs.build }}
+        NAME: ${{ inputs.name }}
       run: |
         set -euo pipefail
         [[ "$BUILD" =~ ^[0-9]+$ ]] || { echo "::error::build number '$BUILD' is not a whole number"; exit 1; }
-        perl -pi -e "s/^(version: *[^+]+)\+\d+ *\$/\${1}+$BUILD/" pubspec.yaml
+        if [[ -n "$NAME" ]]; then
+          perl -pi -e "s/^version: *.*/version: $NAME+$BUILD/" pubspec.yaml
+        else
+          perl -pi -e "s/^(version: *[^+]+)\+\d+ *\$/\${1}+$BUILD/" pubspec.yaml
+        fi
         perl -pi -e "s/CURRENT_PROJECT_VERSION = \d+;/CURRENT_PROJECT_VERSION = $BUILD;/" ios/Runner.xcodeproj/project.pbxproj
         grep -n '^version:' pubspec.yaml
         echo "Build number: $BUILD"
