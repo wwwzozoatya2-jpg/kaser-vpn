@@ -87,7 +87,14 @@ jobs:
           KEY_PASSWORD: ${{ secrets.ANDROID_SIGNING_KEY_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_SIGNING_KEY_ALIAS }}
         run: |
-          echo "$SIGNING_KEY" | base64 --decode > android/key.jks
+          echo "$SIGNING_KEY" | base64 --decode > android/key.p12
+          echo "keystore bytes: $(wc -c < android/key.p12)"
+          keytool -list -keystore android/key.p12 -storetype PKCS12 -storepass "$STORE_PASSWORD" | head -5
+          keytool -importkeystore \
+            -srckeystore android/key.p12 -srcstoretype PKCS12 -srcstorepass "$STORE_PASSWORD" \
+            -destkeystore android/key.jks -deststoretype JKS \
+            -deststorepass "$STORE_PASSWORD" -destkeypass "$KEY_PASSWORD" -destalias "$KEY_ALIAS"
+          rm android/key.p12
           printf '%s=%s\n' \
             storeFile "$PWD/android/key.jks" \
             storePassword "$STORE_PASSWORD" \
