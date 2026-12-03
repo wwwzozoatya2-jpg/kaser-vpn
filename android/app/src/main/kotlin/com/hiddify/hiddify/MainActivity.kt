@@ -37,6 +37,10 @@ class MainActivity : FlutterFragmentActivity(), ServiceConnection.Callback {
 
         const val VPN_PERMISSION_REQUEST_CODE = 1001
         const val NOTIFICATION_PERMISSION_REQUEST_CODE = 1010
+
+        // SHA-256 of the Kaser VPN release signing certificate
+        private const val EXPECTED_CERT_SHA256 =
+            "E3011F11498D3CD5A22B0BEDD6BBDA25C6745910E81EF69FB26996D05F118E0F"
     }
 
     private val connection = ServiceConnection(this, this)
@@ -49,6 +53,13 @@ class MainActivity : FlutterFragmentActivity(), ServiceConnection.Callback {
     override fun onCreate(savedInstanceState: Bundle?) {
         Application.initialize(this)
         super.onCreate(savedInstanceState)
+        // Kaser VPN: no screenshots, no screen recording, no recents thumbnail anywhere in the app
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        // Kaser VPN: only the official release signature runs; a re-signed clone exits
+        if (!isReleaseSignature()) {
+            finishAffinity()
+            return
+        }
         // Android 15 draws apps targeting SDK 35 edge-to-edge; this does the same on older
         // versions, with transparent bars the Flutter UI draws behind. After super, which
         // tints the status bar for its own fullscreen look.
@@ -70,6 +81,21 @@ class MainActivity : FlutterFragmentActivity(), ServiceConnection.Callback {
 
     fun reconnect() {
         connection.reconnect()
+    }
+
+    // Kaser VPN release-signing check: SHA-256 of the kaser release certificate
+    @SuppressLint("NewApi", "PackageManagerGetSignatures")
+    private fun isReleaseSignature(): Boolean {
+        val bytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            packageManager.getPackageInfo(packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+                .signingInfo?.apkContentsSigners?.firstOrNull()?.toByteArray()
+        } else {
+            @Suppress("DEPRECATION")
+            packageManager.getPackageInfo(packageName, PackageManager.GET_SIGNATURES)
+                .signatures?.firstOrNull()?.toByteArray()
+        } ?: return false
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+        return digest.joinToString("") { "%02X".format(it) } == EXPECTED_CERT_SHA256
     }
 
     // The start that is still waiting on a permission dialog. Every path that ends a start
