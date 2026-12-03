@@ -1,5 +1,5 @@
 name: hiddify
-description: Cross Platform Multi Protocol Proxy Frontend.
+description: Kaser VPN - family VPN client (fork of hiddify-app, GPLv3).
 publish_to: "none"
 version: 5.9.15+50915
 
