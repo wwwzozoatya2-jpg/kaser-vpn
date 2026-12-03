@@ -108,6 +108,10 @@ android {
                 keyPassword keystoreProperties['keyPassword']
                 storeFile file(keystoreProperties['storeFile'])
                 storePassword keystoreProperties['storePassword']
+                // AGP defaults to v1=false for minSdk 24 (v2-only); some OEM
+                // installers reject v2-only APKs ("package appears to be invalid").
+                enableV1Signing = true
+                enableV2Signing = true
             }
         }
     }
