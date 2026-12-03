@@ -6,10 +6,22 @@ on:
       tag:
         description: 'Release tag (bump the default after every release)'
         required: true
-        default: 'v1.0.39'
+        default: 'v1.0.40'
 
 jobs:
+  build-number:
+    # pubspec's +N is fixed, so without this every release shares one Android versionCode
+    # and OEM installers refuse in-place updates. 50915000 + this workflow's run number is
+    # above 50915 and strictly increasing per release.
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.calc.outputs.build }}
+    steps:
+      - id: calc
+        run: echo "build=$((50915000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_OUTPUT"
+
   android:
+    needs: build-number
     # Reuses the upstream reusable workflow: signed release APKs (arm64, arm7, x86_64,
     # universal) when the ANDROID_SIGNING_* repo secrets are set, artifact "android-apk".
     uses: ./.github/workflows/build-android.yml
@@ -18,6 +30,7 @@ jobs:
       channel: prod
       targets: '["apk"]'
       generated-code: false
+      build-number: ${{ needs.build-number.outputs.build }}
     secrets: inherit
 
   windows:
