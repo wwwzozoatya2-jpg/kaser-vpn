@@ -136,11 +136,14 @@ Future<void> kaserCheckVersion(WidgetRef ref) async {
 }
 
 /// The friendly "معرّفك" card shown on the home page: the device ID with copy/share,
-/// so the user sends it to the admin once. Always visible; no dev wording.
+/// so the user sends it to the admin once. Shown only while the device is NOT activated
+/// yet (owner decision, v1.0.41): after activation the home screen stays clean and the
+/// ID stays reachable under Settings > General. The widget stays mounted either way so
+/// its setup/version-polling hooks keep running.
 class KaserDeviceCard extends HookConsumerWidget {
   const KaserDeviceCard({super.key});
 
-  static String _grouped(String id) =>
+  static String groupedId(String id) =>
       [for (var i = 0; i < id.length; i += 4) id.substring(i, i + 4)].join('-');
 
   @override
@@ -171,6 +174,10 @@ class KaserDeviceCard extends HookConsumerWidget {
       _ => false,
     };
 
+    // Activated: clean home, no card. The hooks above already ran, so enrollment and
+    // version polling keep working while nothing is rendered.
+    if (activated) return const SizedBox.shrink();
+
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Card(
@@ -187,8 +194,6 @@ class KaserDeviceCard extends HookConsumerWidget {
                   const Gap(8),
                   Text('معرّف جهازك', style: theme.textTheme.titleMedium),
                   const Spacer(),
-                  if (activated)
-                    Text('متفعّل ✓', style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.primary)),
                 ],
               ),
               const Gap(10),
@@ -200,7 +205,7 @@ class KaserDeviceCard extends HookConsumerWidget {
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: SelectableText(
-                      _grouped(value.id),
+                      groupedId(value.id),
                       textAlign: TextAlign.center,
                       textDirection: TextDirection.ltr,
                       style: theme.textTheme.titleSmall?.copyWith(fontFamily: 'monospace', letterSpacing: 1),
@@ -210,9 +215,7 @@ class KaserDeviceCard extends HookConsumerWidget {
               },
               const Gap(8),
               Text(
-                activated
-                    ? 'جهازك متفعّل. لو فتحت حساب على جهاز تاني، ابعت المعرّف الجديد للمسؤول.'
-                    : 'ابعت المعرّف ده للمسؤول عشان يفعّل لك الخدمة، وبعدها افتح التطبيق تاني.',
+                'ابعت المعرّف ده للمسؤول عشان يفعّل لك الخدمة، وبعدها افتح التطبيق تاني.',
                 style: theme.textTheme.bodySmall,
               ),
               const Gap(10),
