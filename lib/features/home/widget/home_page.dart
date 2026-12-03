@@ -6,6 +6,7 @@ import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/router/bottom_sheets/bottom_sheets_notifier.dart';
 import 'package:hiddify/features/home/widget/connection_button.dart';
 import 'package:hiddify/features/home/widget/local_proxy_hint.dart';
+import 'package:hiddify/features/kaser/kaser_device.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/features/profile/widget/profile_tile.dart';
 import 'package:hiddify/features/proxy/active/active_proxy_card.dart';
@@ -147,6 +148,7 @@ class HomePage extends HookConsumerWidget {
                               ),
                               _ => const Text(""),
                             },
+                            const KaserDeviceCard(),
                             const SliverFillRemaining(
                               hasScrollBody: false,
                               child: Column(
