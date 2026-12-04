@@ -18,6 +18,7 @@ class PreferencesMigration with InfraLogger {
       PreferencesVersion3Migration(sharedPreferences),
       PreferencesVersion4Migration(sharedPreferences),
       PreferencesVersion5Migration(sharedPreferences),
+      PreferencesVersion6Migration(sharedPreferences),
     ];
 
     if (currentVersion == migrationSteps.length) {
@@ -179,5 +180,23 @@ class PreferencesVersion5Migration extends PreferencesMigrationStep with InfraLo
   @override
   Future<void> migrate() async {
     await sharedPreferences.remove("use-xray-core-when-possible");
+  }
+}
+
+/// Kaser (1.0.46): the old direct-DNS default (a public resolver) cannot answer on a
+/// zero-rated line, so the server domain never resolved with no balance. Installs that
+/// still carry the old default (never touched by the user) move to the system resolver.
+class PreferencesVersion6Migration extends PreferencesMigrationStep with InfraLogger {
+  PreferencesVersion6Migration(super.sharedPreferences);
+
+  static const _oldDefaults = {"udp://1.1.1.1", "1.1.1.1"};
+
+  @override
+  Future<void> migrate() async {
+    final stored = sharedPreferences.getString("direct-dns-address");
+    if (stored != null && _oldDefaults.contains(stored)) {
+      loggy.debug("migrating direct-dns-address from [$stored] to [local]");
+      await sharedPreferences.setString("direct-dns-address", "local");
+    }
   }
 }
