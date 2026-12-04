@@ -105,7 +105,7 @@ abstract class ConfigOptions {
 
   static final directDnsAddress = PreferencesNotifier.create<String, String>(
     "direct-dns-address",
-    "udp://1.1.1.1",
+    "local",
     possibleValues: List.of([
       "local",
       "udp://223.5.5.5",
@@ -117,7 +117,9 @@ abstract class ConfigOptions {
       "4.4.2.2",
       "8.8.8.8",
     ]),
-    defaultValueFunction: (ref) => ref.read(region) == Region.cn ? "223.5.5.5" : "1.1.1.1",
+    // Kaser: the system resolver, so zero-rated server domains resolve with no balance
+    // (a blocked public resolver made configs unreachable until the tunnel was up).
+    defaultValueFunction: (_) => "local",
     validator: (value) => value.isNotBlank,
   );
 
