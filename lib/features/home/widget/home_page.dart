@@ -166,7 +166,7 @@ class HomePage extends HookConsumerWidget {
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Gap(12),
+                                  Gap(36),
                                   ConnectionButton(),
                                   ActiveProxyDelayIndicator(),
                                   // Kaser: the selector card sits lower, about where the old
