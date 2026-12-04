@@ -11,7 +11,6 @@ import 'package:hiddify/features/home/widget/local_proxy_hint.dart';
 import 'package:hiddify/features/kaser/kaser_device.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/features/profile/widget/profile_tile.dart';
-import 'package:hiddify/features/proxy/active/active_proxy_card.dart';
 import 'package:hiddify/features/proxy/active/active_proxy_delay_indicator.dart';
 import 'package:hiddify/gen/assets.gen.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -170,18 +169,19 @@ class HomePage extends HookConsumerWidget {
                                   Gap(12),
                                   ConnectionButton(),
                                   ActiveProxyDelayIndicator(),
-                                  Gap(12),
+                                  // Kaser: the selector card sits lower, about where the old
+                                  // active-proxy card used to be, with clear air under the button.
+                                  Gap(28),
                                 ],
                               ),
                             ),
-                            // Kaser: the networks list, always visible under the connect button.
+                            // Kaser: the one network selector card under the connect button.
                             const KaserNetworksList(),
                             const SliverFillRemaining(
                               hasScrollBody: false,
                               child: Column(
                                 mainAxisAlignment: MainAxisAlignment.end,
                                 children: [
-                                  ActiveProxyFooter(),
                                   Gap(32),
                                 ],
                               ),
