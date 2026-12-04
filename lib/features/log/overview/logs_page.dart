@@ -487,32 +487,45 @@ class _LogRow extends ConsumerWidget {
     final theme = Theme.of(context);
     final time = record.time.toIso8601String().split('T')[1].split('.').first;
 
+    // Kaser: one line reads like a terminal — dim time, colored level word,
+    // then the message in a monospace face, so a wall of log stays scannable
+    // and numbers line up. The logger name stays with the message: it is
+    // part of what happened, not a second thing to scan.
+    final mono = TextStyle(
+      fontFamily: 'monospace',
+      fontFamilyFallback: const ['RobotoMono', 'Courier New'],
+      fontSize: 11.5,
+      height: 1.4,
+      color: theme.colorScheme.onSurface,
+    );
+
     return InkWell(
       onLongPress: () => _copy(context, ref, _center(context)),
       onSecondaryTapDown: (details) => _copy(context, ref, details.globalPosition),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-        child: Column(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+        child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                Text(
-                  record.level.shortName,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: _colorFor(record.level),
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(record.loggerName, style: theme.textTheme.labelSmall, overflow: TextOverflow.ellipsis),
-                ),
-                Text(time, style: theme.textTheme.labelSmall),
-              ],
+            Text(
+              time,
+              style: mono.copyWith(color: theme.colorScheme.onSurfaceVariant.withValues(alpha: .65)),
             ),
-            const SizedBox(height: 2),
-            Text(messageOf(record), style: theme.textTheme.bodySmall),
+            const SizedBox(width: 8),
+            SizedBox(
+              width: 42,
+              child: Text(
+                record.level.shortName,
+                style: mono.copyWith(color: _colorFor(record.level), fontWeight: FontWeight.w700),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                '${record.loggerName}: ${messageOf(record)}',
+                style: mono,
+              ),
+            ),
           ],
         ),
       ),
