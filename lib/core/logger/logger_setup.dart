@@ -22,13 +22,42 @@ String formatRecord(LogRecord r) {
   return '$time [${r.level.shortName.toUpperCase()}] [${r.loggerName}] ${messageOf(r)}';
 }
 
+// Kaser: nothing that reaches a log may carry a credential. Logs travel —
+// the page, the share sheet, the exported file — so every record goes
+// through this once, at the single place all of them read.
+
+/// A UUID: the account id in vless/vmess/trojan links and configs.
+final _uuidPattern = RegExp(r'\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b');
+
+/// userinfo in a URL: `scheme://user:pass@host`, and the base64 of
+/// `method:password` that an `ss://` link carries the same way.
+final _userInfoPattern = RegExp(r'://[^/@\s]+@');
+
+/// A vmess link is one base64 JSON document with the uuid inside, so the
+/// whole body has to go.
+final _vmessPattern = RegExp(r'\bvmess://[A-Za-z0-9+/=_-]+');
+
+/// `password=...` / `uuid=...` style fields in engine config dumps.
+final _secretParamPattern = RegExp(r'\b(password|passwd|pwd|uuid|security|token)="?[^"&,}\]\s]+"?', caseSensitive: false);
+
+/// The text with every credential-shaped part replaced by `***`.
+String maskSecrets(String text) {
+  var out = text;
+  out = out.replaceAll(_vmessPattern, 'vmess://***');
+  out = out.replaceAll(_userInfoPattern, '://***@');
+  out = out.replaceAll(_uuidPattern, '***');
+  out = out.replaceAllMapped(_secretParamPattern, (m) => '${m[1]}=***');
+  return out;
+}
+
 /// The message, with the origin appended when the record carries a stack.
 ///
 /// Kept in the message itself on purpose: DevTools, the logs page and app.log
 /// all show the message, so this is the one place that reaches all three.
 String messageOf(LogRecord r) {
   final origin = originOf(r.stackTrace);
-  return origin == null ? r.message : '${r.message}  <-  $origin';
+  final masked = maskSecrets(r.message);
+  return origin == null ? masked : '$masked  <-  $origin';
 }
 
 /// the history the logs page reads
@@ -157,7 +186,7 @@ void _toFile(LogRecord r) {
   if (r.level < Level.SEVERE) return;
   // the error itself, or the line says that something failed but not what
   final error = r.error;
-  writeLogLine(error == null ? formatRecord(r) : '${formatRecord(r)}: ${'$error'.replaceAll('\n', ' ')}');
+  writeLogLine(error == null ? formatRecord(r) : '${formatRecord(r)}: ${maskSecrets('$error').replaceAll('\n', ' ')}');
 }
 
 /// Marks where a run begins, since the file now spans several of them.
