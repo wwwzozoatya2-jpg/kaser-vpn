@@ -1,10 +1,12 @@
 import 'package:dartx/dartx.dart';
 import 'package:flutter/material.dart';
 import 'package:gap/gap.dart';
+import 'package:go_router/go_router.dart';
 import 'package:hiddify/core/app_info/app_info_provider.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/router/bottom_sheets/bottom_sheets_notifier.dart';
 import 'package:hiddify/features/home/widget/connection_button.dart';
+import 'package:hiddify/features/home/widget/kaser_networks_list.dart';
 import 'package:hiddify/features/home/widget/local_proxy_hint.dart';
 import 'package:hiddify/features/kaser/kaser_device.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
@@ -132,9 +134,21 @@ class HomePage extends HookConsumerWidget {
                   // large font).
                   child: ScrollConfiguration(
                     behavior: ScrollConfiguration.of(context).copyWith(overscroll: false),
-                    child: CustomScrollView(
-                      physics: const ClampingScrollPhysics(),
-                      slivers: [
+                    // A right-to-left swipe anywhere on the page opens the logs
+                    // (the reading direction in Arabic, so it reads as "forward").
+                    // The system's back gesture lives on the screen edge, so the
+                    // two do not compete; a normal back swipe returns here.
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.translucent,
+                      onHorizontalDragEnd: (details) {
+                        final velocity = details.primaryVelocity;
+                        if (velocity != null && velocity < -300) {
+                          context.push(context.namedLocation('logs'));
+                        }
+                      },
+                      child: CustomScrollView(
+                        physics: const ClampingScrollPhysics(),
+                        slivers: [
                         // switch (activeProfile) {
                         // AsyncData(value: final profile?) =>
                         MultiSliver(
@@ -149,18 +163,24 @@ class HomePage extends HookConsumerWidget {
                               _ => const Text(""),
                             },
                             const KaserDeviceCard(),
+                            const SliverToBoxAdapter(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Gap(12),
+                                  ConnectionButton(),
+                                  ActiveProxyDelayIndicator(),
+                                  Gap(12),
+                                ],
+                              ),
+                            ),
+                            // Kaser: the networks list, always visible under the connect button.
+                            const KaserNetworksList(),
                             const SliverFillRemaining(
                               hasScrollBody: false,
                               child: Column(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                mainAxisAlignment: MainAxisAlignment.end,
                                 children: [
-                                  Expanded(
-                                    child: Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      mainAxisAlignment: MainAxisAlignment.center,
-                                      children: [ConnectionButton(), ActiveProxyDelayIndicator()],
-                                    ),
-                                  ),
                                   ActiveProxyFooter(),
                                   Gap(32),
                                 ],
@@ -176,6 +196,7 @@ class HomePage extends HookConsumerWidget {
                         // _ => const SliverToBoxAdapter(),
                         // },
                       ],
+                      ),
                     ),
                   ),
                 ),
