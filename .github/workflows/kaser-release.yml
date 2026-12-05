@@ -6,7 +6,7 @@ on:
       tag:
         description: 'Release tag (bump the default after every release)'
         required: true
-        default: 'v1.0.49'
+        default: 'v1.0.50'
 
 jobs:
   build-number:
@@ -88,8 +88,20 @@ jobs:
           compression-level: 0
           if-no-files-found: error
 
+
+  linux:
+    # Upstream reusable workflow: AppImage (+tar.gz), .deb and .rpm on ubuntu-22.04
+    # (glibc 2.35 baseline: Ubuntu 22.04+/Debian 12+/Fedora 36+). x64 and arm64.
+    uses: ./.github/workflows/build-linux.yml
+    with:
+      release: true
+      channel: prod
+      upload-symbols: false
+      build-number: ${{ needs.build-number.outputs.build }}
+    secrets: inherit
+
   release:
-    needs: [android, windows]
+    needs: [android, windows, linux]
     if: always()
     runs-on: ubuntu-latest
     permissions:
@@ -102,7 +114,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p dist
-          find artifacts -type f \( -name '*.apk' -o -name '*.exe' -o -name '*.zip' \) | while read f; do
+          find artifacts -type f \( -name '*.apk' -o -name '*.exe' -o -name '*.zip' -o -name '*.AppImage' -o -name '*.deb' -o -name '*.rpm' -o -name '*.gz' \) | while read f; do
             base=$(basename "$f")
             new=$(echo "$base" | sed 's/Hiddify/KaserVPN/g; s/hiddify/kaservpn/g')
             cp "$f" "dist/$new"
@@ -112,6 +124,15 @@ jobs:
           # so a failed android build must fail here instead of shipping Windows-only.
           if ! find dist -name '*.apk' | grep -q .; then
             echo '::error::no APKs collected - refusing to publish a partial release'
+            exit 1
+          fi
+          # Linux is the point of this release line: do not ship Android/Windows-only.
+          if ! find dist -name 'KaserVPN-Linux-x64.AppImage' | grep -q .; then
+            echo '::error::no Linux x64 AppImage collected - refusing to publish without Linux'
+            exit 1
+          fi
+          if ! find dist -name 'KaserVPN-Debian-x64.deb' | grep -q .; then
+            echo '::error::no Linux x64 deb collected - refusing to publish without Linux'
             exit 1
           fi
       - name: Verify APKs (signature + alignment)
