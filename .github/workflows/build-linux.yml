@@ -48,7 +48,7 @@ jobs:
       - uses: ./.github/actions/setup-flutter
         with:
           platform: ${{ matrix.platform }}
-          generated-code: true
+          generated-code: false
 
       - name: Build
         run: make ${{ matrix.platform }}-release
