@@ -1,4 +1,4 @@
-display_name: Hiddify
+display_name: Kaser VPN
 package_name: hiddify
 maintainer:
   name: hiddify
@@ -63,7 +63,7 @@ keywords:
   - Psiphon
   - OpenVPN
 
-generic_name: Hiddify
+generic_name: Kaser VPN
 
 categories:
   - Network
