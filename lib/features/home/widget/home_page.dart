@@ -38,7 +38,7 @@ class HomePage extends HookConsumerWidget {
         //     : null,
         title: Row(
           children: [
-            Assets.images.logo.svg(height: 24),
+            Image.asset('assets/images/kaser_icon.png', height: 30),
             const Gap(8),
             Text.rich(
               TextSpan(
