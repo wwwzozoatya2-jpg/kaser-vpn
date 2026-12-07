@@ -54,20 +54,23 @@ enum InstallKind {
   /// The release file this kind installs from; for an APK, the one built for the device's first
   /// supported ABI ([abis]), else the universal one; on Linux, the one for the CPU ([arm64]), never
   /// the other CPU's.
-  ReleaseAsset? assetIn(RemoteVersionEntity release, {List<String> abis = const [], bool arm64 = false}) =>
-      switch (this) {
-        androidApk =>
-          release.asset(switch (abis.firstOrNull) {
-                'arm64-v8a' => 'Hiddify-Android-arm64.apk',
-                'armeabi-v7a' => 'Hiddify-Android-arm7.apk',
-                'x86_64' => 'Hiddify-Android-x86_64.apk',
-                _ => 'Hiddify-Android-universal.apk',
-              }) ??
-              release.asset('Hiddify-Android-universal.apk'),
-        windowsSetup => release.asset('Hiddify-Windows-Setup-x64.exe'),
-        linuxAppImage => release.asset('Hiddify-Linux-${arm64 ? 'arm64' : 'x64'}.AppImage'),
-        linuxDeb => release.asset('Hiddify-Debian-${arm64 ? 'arm64' : 'x64'}.deb'),
-        macOS => release.asset('Hiddify-MacOS.dmg'),
-        store || windowsPortable || linuxOther => null,
-      };
+  ReleaseAsset? assetIn(RemoteVersionEntity release, {List<String> abis = const [], bool arm64 = false}) {
+    // Kaser VPN releases name their files KaserVPN-..., the upstream ones Hiddify-...
+    ReleaseAsset? file(String name) => release.asset('KaserVPN-$name') ?? release.asset('Hiddify-$name');
+    return switch (this) {
+      androidApk =>
+        file(switch (abis.firstOrNull) {
+              'arm64-v8a' => 'Android-arm64.apk',
+              'armeabi-v7a' => 'Android-arm7.apk',
+              'x86_64' => 'Android-x86_64.apk',
+              _ => 'Android-universal.apk',
+            }) ??
+            file('Android-universal.apk'),
+      windowsSetup => file('Windows-Setup-x64.exe'),
+      linuxAppImage => file('Linux-${arm64 ? 'arm64' : 'x64'}.AppImage'),
+      linuxDeb => file('Debian-${arm64 ? 'arm64' : 'x64'}.deb'),
+      macOS => file('MacOS.dmg'),
+      store || windowsPortable || linuxOther => null,
+    };
+  }
 }
