@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:dartx/dartx.dart';
 import 'package:flutter/material.dart';
@@ -6,8 +8,10 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:gap/gap.dart';
 import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/core/preferences/preferences_provider.dart';
+import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
 import 'package:hiddify/features/profile/data/profile_data_providers.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
+import 'package:hiddify/features/proxy/data/proxy_data_providers.dart';
 import 'package:hiddify/features/proxy/overview/proxies_overview_notifier.dart';
 import 'package:hiddify/utils/custom_loggers.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -22,7 +26,13 @@ class KaserNetworkItem {
     required this.display,
     required this.type,
     required this.countries,
+    this.host,
+    this.port,
   });
+
+  /// Where the server listens, when the config says (used to test it without connecting).
+  final String? host;
+  final int? port;
 
   /// The tag exactly as the core knows it. Selection and pings key on this —
   /// never on the display name, which strips the app's §-annotations.
@@ -50,9 +60,16 @@ List<String> _countriesOf(String name) => [for (final m in _flagPattern.allMatch
 /// names it does not show elsewhere. A subscription that never became a
 /// config is just one link per line: the name is the `#fragment`.
 List<KaserNetworkItem> parseKaserNetworkItems(String raw) {
-  KaserNetworkItem make(String tag, String type) {
+  KaserNetworkItem make(String tag, String type, {String? host, int? port}) {
     final display = tag.replaceFirst(RegExp(r'§[^]*'), '').trimRight();
-    return KaserNetworkItem(tag: tag, display: display.isEmpty ? tag : display, type: type, countries: _countriesOf(display));
+    return KaserNetworkItem(
+      tag: tag,
+      display: display.isEmpty ? tag : display,
+      type: type,
+      countries: _countriesOf(display),
+      host: host,
+      port: port,
+    );
   }
 
   final trimmed = raw.trim();
@@ -64,7 +81,13 @@ List<KaserNetworkItem> parseKaserNetworkItems(String raw) {
         return [
           for (final o in outbounds)
             if (o case {'tag': final String tag, 'type': final String type})
-              if (!builtIns.contains(type) && !tag.contains('§hide§')) make(tag, type),
+              if (!builtIns.contains(type) && !tag.contains('§hide§'))
+                make(
+                  tag,
+                  type,
+                  host: o['server'] is String ? o['server'] as String : null,
+                  port: int.tryParse('${o['server_port'] ?? ''}'),
+                ),
         ];
       }
     } catch (_) {
@@ -73,8 +96,122 @@ List<KaserNetworkItem> parseKaserNetworkItems(String raw) {
   }
   return [
     for (final line in trimmed.split('\n'))
-      if (line.trim() case final l when l.contains('://')) make(_linkName(l), l.split('://').first.toLowerCase()),
+      if (line.trim() case final l when l.contains('://'))
+        make(_linkName(l), l.split('://').first.toLowerCase(), host: _linkHost(l), port: _linkPort(l)),
   ];
+}
+
+String? _linkHost(String link) {
+  final host = Uri.tryParse(link.split('#').first)?.host;
+  return host == null || host.isEmpty ? null : host;
+}
+
+int? _linkPort(String link) {
+  final uri = Uri.tryParse(link.split('#').first);
+  return uri == null || uri.host.isEmpty || !uri.hasPort ? null : uri.port;
+}
+
+/// What the home list shows as a server's ping: the service's own url test while connected,
+/// else a quick TCP connection to the server, so the list is useful before any connect.
+final kaserProbes = ValueNotifier<Map<String, int>>(const {});
+
+/// Protocols that do not run over TCP: a TCP connection says nothing about them.
+const _udpTypes = {'hysteria', 'hysteria2', 'tuic', 'wireguard'};
+
+abstract class KaserProbe {
+  static bool _busy = false;
+  static DateTime _last = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// Tests the servers, at most once every [minGap]: through [liveTest] while the service runs,
+  /// else by connecting to each server a few at a time. A failure never reaches the service.
+  static Future<void> run(
+    List<KaserNetworkItem> items, {
+    Future<void> Function()? liveTest,
+    Duration minGap = const Duration(seconds: 30),
+  }) async {
+    if (_busy || DateTime.now().difference(_last) < minGap) return;
+    _busy = true;
+    _last = DateTime.now();
+    try {
+      if (liveTest != null) return await liveTest();
+      final targets = <String, List<String>>{};
+      for (final i in items) {
+        final host = i.host;
+        final port = i.port;
+        if (host == null || port == null || _udpTypes.contains(i.type)) continue;
+        targets.putIfAbsent('$host|$port', () => []).add(i.tag);
+      }
+      final keys = targets.keys.toList();
+      final out = {...kaserProbes.value};
+      var next = 0;
+      Future<void> worker() async {
+        while (next < keys.length) {
+          final key = keys[next++];
+          final parts = key.split('|');
+          final delay = await _tcp(parts[0], int.parse(parts[1]));
+          for (final tag in targets[key]!) {
+            out[tag] = delay;
+          }
+        }
+      }
+
+      await Future.wait([for (var w = 0; w < 6; w++) worker()]);
+      kaserProbes.value = out;
+    } catch (_) {
+      // a test that fails leaves the last results as they were
+    } finally {
+      _busy = false;
+    }
+  }
+
+  static Future<int> _tcp(String host, int port) async {
+    try {
+      final addresses = await InternetAddress.lookup(host).timeout(const Duration(seconds: 4));
+      if (addresses.isEmpty) return ConnectionConst.maxDelay;
+      final watch = Stopwatch()..start();
+      final socket = await Socket.connect(addresses.first, port, timeout: const Duration(seconds: 4));
+      watch.stop();
+      socket.destroy();
+      return watch.elapsedMilliseconds.clamp(1, ConnectionConst.maxDelay - 1).toInt();
+    } catch (_) {
+      return ConnectionConst.maxDelay;
+    }
+  }
+}
+
+/// The live service's ping where it measured one, else the last connection test.
+Map<String, int> kaserDelays(Map<String, int> probes, dynamic liveGroup) {
+  final out = {...probes};
+  if (liveGroup != null) {
+    for (final item in liveGroup.items) {
+      final int delay = item.urlTestDelay;
+      if (delay > 0) out[item.tag as String] = delay;
+    }
+  }
+  return out;
+}
+
+int _rank(int? delay) => delay == null || delay == 0 ? 1 : (ConnectionConst.isValidDelay(delay) ? 0 : 2);
+
+/// Answering servers first, the lowest ping first, then the untested, then the ones that did not answer.
+List<KaserNetworkItem> kaserSortedByDelay(List<KaserNetworkItem> items, Map<String, int> delayOf) {
+  final index = {for (var i = 0; i < items.length; i++) items[i].tag: i};
+  return [...items]..sort((a, b) {
+    final ra = _rank(delayOf[a.tag]);
+    final rb = _rank(delayOf[b.tag]);
+    if (ra != rb) return ra.compareTo(rb);
+    if (ra == 0) {
+      final byDelay = delayOf[a.tag]!.compareTo(delayOf[b.tag]!);
+      if (byDelay != 0) return byDelay;
+    }
+    return index[a.tag]!.compareTo(index[b.tag]!);
+  });
+}
+
+/// The answering server with the lowest ping, if any answered.
+KaserNetworkItem? kaserFastest(List<KaserNetworkItem> items, Map<String, int> delayOf) {
+  final sorted = kaserSortedByDelay(items, delayOf);
+  return sorted.isNotEmpty && _rank(delayOf[sorted.first.tag]) == 0 ? sorted.first : null;
 }
 
 String _linkName(String link) {
@@ -133,6 +270,34 @@ class KaserNetworksList extends HookConsumerWidget with InfraLogger {
     );
 
     final items = itemsAsync.data ?? const <KaserNetworkItem>[];
+    final probes = useValueListenable(kaserProbes);
+    final serviceRunning = ref.watch(serviceRunningProvider);
+
+    Future<void> testNow({bool force = false}) => KaserProbe.run(
+      items,
+      minGap: force ? const Duration(seconds: 30) : const Duration(minutes: 4),
+      liveTest: serviceRunning
+          ? () async {
+              final group = ref.read(proxiesOverviewNotifierProvider).value;
+              if (group != null) await ref.read(proxyRepositoryProvider).urlTest(group.tag).run();
+            }
+          : null,
+    );
+
+    // The list tests itself: when it shows, when the app comes back, then every five minutes while
+    // the app is open. Not in the background, so it costs no battery then.
+    useEffect(() {
+      if (items.isEmpty) return null;
+      testNow(force: true);
+      final timer = Timer.periodic(const Duration(minutes: 5), (_) {
+        if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) testNow();
+      });
+      final listener = AppLifecycleListener(onResume: testNow);
+      return () {
+        timer.cancel();
+        listener.dispose();
+      };
+    }, [items.length, profileId, serviceRunning]);
 
     // A tap while offline could not reach the core; apply it now that the
     // live group carries the server. Runs after the frame because changeProxy
@@ -153,10 +318,8 @@ class KaserNetworksList extends HookConsumerWidget with InfraLogger {
     }
 
     final selectedTag = liveGroup?.selected ?? picked.value;
-    final delayOf = {
-      if (liveGroup != null)
-        for (final item in liveGroup.items) item.tag: item.urlTestDelay,
-    };
+    final delayOf = kaserDelays(probes, liveGroup);
+    final fastest = kaserFastest(items, delayOf);
     final selected = items.where((i) => i.tag == selectedTag).firstOrNull;
 
     Future<void> select(KaserNetworkItem item) async {
@@ -181,8 +344,8 @@ class KaserNetworksList extends HookConsumerWidget with InfraLogger {
               showDragHandle: true,
               builder: (_) => KaserNetworkSheet(
                 items: items,
-                delayOf: delayOf,
                 selectedTag: selectedTag,
+                onOpen: () => testNow(force: true),
                 onSelect: (item) async {
                   await select(item);
                   if (context.mounted) Navigator.of(context).pop();
@@ -216,6 +379,14 @@ class KaserNetworksList extends HookConsumerWidget with InfraLogger {
                                 : theme.colorScheme.onSurfaceVariant,
                           ),
                         ),
+                        if (fastest != null && fastest.tag != selectedTag) ...[
+                          const Gap(2),
+                          Text(
+                            '⚡ الأسرع: ${fastest.display} · ${delayOf[fastest.tag]}ms',
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelSmall?.copyWith(color: theme.colorScheme.primary),
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -247,14 +418,14 @@ class KaserNetworkSheet extends HookConsumerWidget {
   const KaserNetworkSheet({
     super.key,
     required this.items,
-    required this.delayOf,
     required this.selectedTag,
     required this.onSelect,
+    this.onOpen,
   });
 
   final List<KaserNetworkItem> items;
-  final Map<String, int> delayOf;
   final String? selectedTag;
+  final VoidCallback? onOpen;
   final ValueChanged<KaserNetworkItem> onSelect;
 
   @override
@@ -262,6 +433,13 @@ class KaserNetworkSheet extends HookConsumerWidget {
     final theme = Theme.of(context);
     final query = useState('');
     final tab = useState('⭐');
+    final probes = useValueListenable(kaserProbes);
+    final delayOf = kaserDelays(probes, ref.watch(proxiesOverviewNotifierProvider).value);
+    final fastest = kaserFastest(items, delayOf);
+    useEffect(() {
+      onOpen?.call();
+      return null;
+    }, const []);
 
     final countries = <String>{
       for (final item in items) ...item.countries,
@@ -269,7 +447,7 @@ class KaserNetworkSheet extends HookConsumerWidget {
     final tabs = ['⭐', 'الكل', ...countries];
 
     final filtered = [
-      for (final item in items)
+      for (final item in kaserSortedByDelay(items, delayOf))
         if (query.value.isEmpty || item.display.toLowerCase().contains(query.value.toLowerCase()))
           if (tab.value == 'الكل' ||
               (tab.value == '⭐' && _isRecommended(item, items, delayOf)) ||
@@ -369,6 +547,14 @@ class KaserNetworkSheet extends HookConsumerWidget {
                             ],
                           ),
                         ),
+                        if (item.tag == fastest?.tag)
+                          Text(
+                            '⚡ الأسرع',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: theme.colorScheme.primary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
                       ],
                     ),
                   ),
