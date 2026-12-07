@@ -125,6 +125,9 @@ abstract class Preferences {
   /// too, not only to stable releases.
   static final betaUpdates = PreferencesNotifier.create<bool, bool>("beta_updates", false);
 
+  /// Android: the downloaded update APK is deleted on the next start after it was installed.
+  static final deleteApkAfterInstall = PreferencesNotifier.create<bool, bool>("delete_apk_after_install", true);
+
   /// The dev build (version+build) that last joined the beta channel on its own, so that a dev
   /// build joins it once and the user can still leave it.
   static final betaUpdatesJoinedBy = PreferencesNotifier.create<String, String>("beta_updates_joined_by", "");
