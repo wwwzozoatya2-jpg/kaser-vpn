@@ -981,6 +981,7 @@
       "updateNow": "Update now",
       "downloading": "Downloading…",
       "installing": "Starting the installer…",
+      "deleteApk": "Delete the APK after installation",
       "allowInstall": "Allow Hiddify to install apps in the settings that opened, then try again.",
       "failed": "The update could not be installed.",
       "openPage": "Open the release page",
