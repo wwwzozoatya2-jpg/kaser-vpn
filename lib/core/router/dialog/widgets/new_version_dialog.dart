@@ -5,6 +5,8 @@ import 'package:go_router/go_router.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/core/model/failures.dart';
+import 'package:hiddify/core/preferences/general_preferences.dart';
+import 'package:hiddify/features/app_update/model/install_kind.dart';
 import 'package:hiddify/features/app_update/model/remote_version_entity.dart';
 import 'package:hiddify/features/app_update/notifier/app_update_notifier.dart';
 import 'package:hiddify/features/app_update/notifier/app_updater.dart';
@@ -84,6 +86,16 @@ class NewVersionDialog extends HookConsumerWidget with PresLogger {
                   ),
                 ),
               ],
+              if (ref.watch(installKindProvider) == InstallKind.androidApk)
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  dense: true,
+                  value: ref.watch(Preferences.deleteApkAfterInstall),
+                  onChanged: (value) =>
+                      ref.read(Preferences.deleteApkAfterInstall.notifier).update(value ?? true),
+                  title: Text(text.deleteApk),
+                ),
               ...switch (updater) {
                 AppUpdaterDownloading(:final progress) => [
                   const Gap(16),
