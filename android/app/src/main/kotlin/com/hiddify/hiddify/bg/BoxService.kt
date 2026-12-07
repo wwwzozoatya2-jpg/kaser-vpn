@@ -393,10 +393,17 @@ class BoxService(
     @OptIn(DelicateCoroutinesApi::class)
     @Suppress("SameReturnValue")
     internal fun onStartCommand(intent: Intent?): Int {
+        // The system restarts this service after killing it (START_STICKY) with no intent. That is
+        // wanted only while the user had the VPN on: a disconnect clears the flag (teardown), so a
+        // stopped VPN is never brought back.
+        if (intent == null && !Settings.startedByUser) {
+            service.stopSelf()
+            return Service.START_NOT_STICKY
+        }
         val startCore = intent?.getBooleanExtra(EXTRA_START_CORE, true) ?: true
         // Already up, and in the foreground: ignore duplicate start intents.
         if (status.value == Status.Started) {
-            return Service.START_NOT_STICKY
+            return Service.START_STICKY
         }
         // Every start comes through startForegroundService, and Android kills the app ("did not
         // then call Service.startForeground()") when the service stops, or 10 seconds pass,
@@ -410,7 +417,7 @@ class BoxService(
             Log.e(TAG, "cannot go to the foreground", e)
         }
         if (status.value == Status.Starting) {
-            return Service.START_NOT_STICKY
+            return Service.START_STICKY
         }
         // A stop is still tearing down Mobile/VPN; wait then start so reconnect
         // after disconnect does not hit CreateService from a raced Mobile.setup.
@@ -423,7 +430,7 @@ class BoxService(
                 }
                 if (status.value == Status.Stopped) start(startCore)
             }
-            return Service.START_NOT_STICKY
+            return Service.START_STICKY
         }
         status.value = Status.Starting
 
@@ -443,7 +450,7 @@ class BoxService(
             startedCore = startCore
             startService(startCore)?.let { teardown(it) }
         }
-        return Service.START_NOT_STICKY
+        return Service.START_STICKY
     }
 
     fun onBind(intent: Intent): IBinder {
