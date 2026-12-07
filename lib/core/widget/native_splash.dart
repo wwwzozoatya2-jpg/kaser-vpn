@@ -52,7 +52,7 @@ class _Splash extends StatelessWidget {
     final dark = View.of(context).platformDispatcher.platformBrightness == Brightness.dark;
     return ColoredBox(
       color: dark ? _dark : _light,
-      child: Center(child: SvgPicture.asset('assets/images/logo.svg', width: 96, height: 96)),
+      child: Center(child: Image.asset('assets/images/kaser_icon.png', width: 112, height: 112)),
     );
   }
 }
