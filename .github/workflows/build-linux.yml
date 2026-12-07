@@ -20,6 +20,10 @@ on:
         description: Unused here (the store builds take it); build.yml passes the same inputs to every platform.
         type: string
         default: ''
+      version-name:
+        description: Version name (e.g. 1.0.55). With build-number it is stamped into pubspec so the deb and rpm get a real, rising version.
+        type: string
+        default: ''
 
 env:
   CHANNEL: ${{ inputs.channel }}
@@ -49,6 +53,12 @@ jobs:
         with:
           platform: ${{ matrix.platform }}
           generated-code: false
+
+      - name: Stamp the package version
+        if: inputs.version-name != '' && inputs.build-number != ''
+        run: |
+          sed -i "s/^version: .*/version: ${{ inputs.version-name }}+${{ inputs.build-number }}/" pubspec.yaml
+          grep '^version:' pubspec.yaml
 
       - name: Build
         run: make ${{ matrix.platform }}-release
