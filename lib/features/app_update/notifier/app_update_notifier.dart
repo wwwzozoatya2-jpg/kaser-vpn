@@ -8,6 +8,7 @@ import 'package:hiddify/features/app_update/data/app_update_data_providers.dart'
 import 'package:hiddify/features/app_update/model/app_update_failure.dart';
 import 'package:hiddify/features/app_update/model/remote_version_entity.dart';
 import 'package:hiddify/features/app_update/notifier/app_update_state.dart';
+import 'package:hiddify/features/app_update/notifier/app_updater.dart';
 import 'package:hiddify/utils/utils.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -98,6 +99,7 @@ class AppUpdateNotifier extends _$AppUpdateNotifier with AppLogger {
   /// Outside a store, at most once a day: the release this copy can update to, when there is one
   /// the user did not ignore.
   Future<RemoteVersionEntity?> checkOnStart() async {
+    if (PlatformUtils.isAndroid && ref.read(Preferences.deleteApkAfterInstall)) await deleteDownloadedUpdates();
     if (!ref.read(appInfoProvider).requireValue.release.allowCustomUpdateChecker) return null;
     final now = DateTime.now().millisecondsSinceEpoch;
     if (now - _lastCheckPref.read() < const Duration(days: 1).inMilliseconds) return null;
