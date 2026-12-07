@@ -22,6 +22,17 @@ part 'app_updater.g.dart';
 @Riverpod(keepAlive: true)
 InstallKind installKind(Ref ref) => InstallKind.detect(ref.watch(appInfoProvider).requireValue.release);
 
+/// Removes the update files a past download left in the cache (Android), once the update they
+/// carried is installed or abandoned: the app runs again, so the installer is done with them.
+Future<void> deleteDownloadedUpdates() async {
+  try {
+    final directory = Directory(p.join((await getTemporaryDirectory()).path, 'updates'));
+    if (directory.existsSync()) await directory.delete(recursive: true);
+  } catch (_) {
+    // a file that stays is only wasted space
+  }
+}
+
 /// Where an update stands once the user asked for it.
 sealed class AppUpdaterState {
   const AppUpdaterState();
