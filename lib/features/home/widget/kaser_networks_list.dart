@@ -10,19 +10,14 @@ import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/core/preferences/preferences_provider.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
 import 'package:hiddify/features/profile/data/profile_data_providers.dart';
-import 'package:hiddify/features/settings/data/battery_optimization_repository.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/features/proxy/data/proxy_data_providers.dart';
 import 'package:hiddify/features/proxy/overview/proxies_overview_notifier.dart';
 import 'package:hiddify/utils/custom_loggers.dart';
-import 'package:hiddify/utils/platform_utils.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 /// Where a tap made while the service is down is kept until it can be applied.
 const _pickedTagPrefKey = "kaser.home-picked-tag";
-
-/// Set once the system's "do not optimize battery" dialog was shown after a connect.
-const _askedBatteryPrefKey = "kaser.asked-battery-optimization";
 
 /// One server from the profile's saved config.
 class KaserNetworkItem {
@@ -288,23 +283,6 @@ class KaserNetworksList extends HookConsumerWidget with InfraLogger {
             }
           : null,
     );
-
-    // Once, a few seconds after the first connect: the system asks to leave the app out of battery
-    // optimization, so Android does not stop the VPN in the background. Settings has the same switch.
-    useEffect(() {
-      final p = prefs;
-      if (!serviceRunning || !PlatformUtils.isAndroid || p == null || p.getBool(_askedBatteryPrefKey) == true) {
-        return null;
-      }
-      final timer = Timer(const Duration(seconds: 4), () async {
-        await p.setBool(_askedBatteryPrefKey, true);
-        final repository = BatteryOptimizationRepositoryImpl();
-        if (await repository.isIgnoringBatteryOptimizations() == false) {
-          await repository.requestIgnoreBatteryOptimizations();
-        }
-      });
-      return timer.cancel;
-    }, [serviceRunning, prefs != null]);
 
     // The list tests itself: when it shows, when the app comes back, then every five minutes while
     // the app is open. Not in the background, so it costs no battery then.
