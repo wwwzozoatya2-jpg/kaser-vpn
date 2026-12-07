@@ -98,7 +98,7 @@ class AboutPage extends HookConsumerWidget {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Assets.images.logo.svg(width: 64, height: 64),
+                  Image.asset('assets/images/kaser_icon.png', width: 72, height: 72),
                   const Gap(16),
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
