@@ -319,7 +319,6 @@ class KaserNetworksList extends HookConsumerWidget with InfraLogger {
 
     final selectedTag = liveGroup?.selected ?? picked.value;
     final delayOf = kaserDelays(probes, liveGroup);
-    final fastest = kaserFastest(items, delayOf);
     final selected = items.where((i) => i.tag == selectedTag).firstOrNull;
 
     Future<void> select(KaserNetworkItem item) async {
@@ -379,14 +378,6 @@ class KaserNetworksList extends HookConsumerWidget with InfraLogger {
                                 : theme.colorScheme.onSurfaceVariant,
                           ),
                         ),
-                        if (fastest != null && fastest.tag != selectedTag) ...[
-                          const Gap(2),
-                          Text(
-                            '⚡ الأسرع: ${fastest.display} · ${delayOf[fastest.tag]}ms',
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.labelSmall?.copyWith(color: theme.colorScheme.primary),
-                          ),
-                        ],
                       ],
                     ),
                   ),
