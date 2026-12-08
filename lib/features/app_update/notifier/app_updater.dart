@@ -2,7 +2,10 @@ import 'dart:ffi' show Abi;
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'dart:math' show min;
+
 import 'package:dio/dio.dart';
+import 'package:dio/io.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:hiddify/core/app_info/app_info_provider.dart';
@@ -163,29 +166,100 @@ class AppUpdater extends _$AppUpdater with AppLogger {
       await file.delete();
     }
     _cancel = CancelToken();
-    await ref
-        .read(httpClientProvider)
-        .download(
+    // The download goes to a .part file that a dropped connection resumes, and only a file whose
+    // size and SHA-256 match the release is moved into place for the installer.
+    final part = File('${file.path}.part');
+    for (var round = 0; round < 2; round++) {
+      await _fetch(asset, part);
+      if (_cancel?.cancelError case final cancellation?) throw cancellation;
+      // Stream the artifact so verifying an AppImage/APK does not load it all into memory.
+      if (await _matches(part, asset.size, digest)) {
+        await part.rename(file.path);
+        return file;
+      }
+      // a corrupt copy is thrown away and fetched once more from the start
+      if (part.existsSync()) await part.delete();
+    }
+    throw StateError('${asset.name}: SHA-256 verification failed; the update was not installed.');
+  }
+
+  /// One Dio per attempt: a longer stall limit than the app's other requests, and every other
+  /// attempt through the app's local port when it is open, in case one path is the broken one.
+  Dio _updateDio({required bool viaProxy}) {
+    final client = ref.read(httpClientProvider);
+    final dio = Dio(
+      BaseOptions(
+        connectTimeout: const Duration(seconds: 20),
+        receiveTimeout: const Duration(seconds: 60),
+        headers: {'User-Agent': client.userAgent},
+      ),
+    );
+    if (viaProxy) {
+      final port = client.port;
+      final secret = client.secret;
+      dio.httpClientAdapter = IOHttpClientAdapter(
+        createHttpClient: () => HttpClient()
+          ..findProxy = (_) => secret.isEmpty ? 'PROXY localhost:$port; DIRECT' : 'PROXY hiddify:$secret@localhost:$port; DIRECT',
+      );
+    }
+    return dio;
+  }
+
+  /// Fills [part] with the asset, resuming from what it already holds after each failure, up to
+  /// eight attempts with a growing pause. Throws the last error when none gets it whole.
+  Future<void> _fetch(ReleaseAsset asset, File part) async {
+    final total = asset.size;
+    Object? lastError;
+    var shown = -1.0;
+    for (var attempt = 0; attempt < 8; attempt++) {
+      var have = part.existsSync() ? await part.length() : 0;
+      if (total > 0 && have > total) {
+        await part.delete();
+        have = 0;
+      }
+      if (total > 0 && have == total) return;
+      final viaProxy = attempt.isOdd && await ref.read(httpClientProvider).isPortOpen('127.0.0.1', ref.read(httpClientProvider).port);
+      try {
+        final response = await _updateDio(viaProxy: viaProxy).get<ResponseBody>(
           asset.url,
-          file.path,
           cancelToken: _cancel,
-          onReceiveProgress: (received, total) {
-            final size = total > 0 ? total : asset.size;
-            state = AppUpdaterDownloading(size > 0 ? (received / size).clamp(0, 1) : null);
-          },
+          options: Options(
+            responseType: ResponseType.stream,
+            headers: {if (have > 0) 'Range': 'bytes=$have-'},
+            validateStatus: (status) => status == 200 || status == 206,
+          ),
         );
-    final length = await file.length();
-    if (asset.size > 0 && length != asset.size) {
-      throw Exception("${asset.name}: got $length of ${asset.size} bytes");
+        // a server that ignored the range sends the whole file again
+        final resumed = response.statusCode == 206 && have > 0;
+        if (!resumed) have = 0;
+        final sink = part.openWrite(mode: resumed ? FileMode.append : FileMode.write);
+        try {
+          await for (final chunk in response.data!.stream) {
+            sink.add(chunk);
+            have += chunk.length;
+            final progress = total > 0 ? (have / total).clamp(0.0, 1.0) : 0.0;
+            if (total > 0 && progress - shown >= 0.005) {
+              shown = progress;
+              state = AppUpdaterDownloading(progress);
+            }
+          }
+        } finally {
+          await sink.close();
+        }
+        if (total <= 0 || have >= total) return;
+        lastError = Exception("${asset.name}: got $have of $total bytes");
+      } on DioException catch (error) {
+        if (CancelToken.isCancel(error)) rethrow;
+        lastError = error;
+      } on FileSystemException {
+        rethrow;
+      } catch (error) {
+        lastError = error;
+      }
+      loggy.warning("update download attempt ${attempt + 1} failed", lastError);
+      await Future<void>.delayed(Duration(seconds: min(2 * (attempt + 1), 10)));
     }
-    // Stream the artifact so verifying an AppImage/APK does not load it all into memory.
-    final actualDigest = await sha256.bind(file.openRead()).first;
-    if (_cancel?.cancelError case final cancellation?) throw cancellation;
-    if (actualDigest.toString() != digest.substring(7).toLowerCase()) {
-      await file.delete();
-      throw StateError('${asset.name}: SHA-256 verification failed; the update was not installed.');
-    }
-    return file;
+    throw lastError ?? Exception("${asset.name}: the download failed");
   }
 
   static Future<bool> _matches(File file, int size, String digest) async {
