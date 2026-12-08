@@ -90,6 +90,7 @@ jobs:
 
 
   linux:
+    needs: build-number
     # Upstream reusable workflow: AppImage (+tar.gz), .deb and .rpm on ubuntu-22.04
     # (glibc 2.35 baseline: Ubuntu 22.04+/Debian 12+/Fedora 36+). x64 and arm64.
     uses: ./.github/workflows/build-linux.yml
