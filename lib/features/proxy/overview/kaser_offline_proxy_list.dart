@@ -29,6 +29,7 @@ class KaserOfflineProxyList extends HookConsumerWidget {
     final loaded = useState(false);
     final tab = useState('الكل');
     final groups = useValueListenable(kaserGroups);
+    final panelGroups = useValueListenable(kaserPanelGroups);
     useEffect(() {
       Future.microtask(() => kaserGroupsLoad(prefs));
       return null;
@@ -63,9 +64,9 @@ class KaserOfflineProxyList extends HookConsumerWidget {
     final delayOf = kaserDelays(probes, null);
     final sorted = [
       for (final item in kaserSortedByDelay(items, delayOf))
-        if (tab.value == 'الكل' || kaserTabHasTag(groups, tab.value, item.tag)) item,
+        if (tab.value == 'الكل' || kaserTabHasTag(groups, tab.value, item.tag, display: item.display)) item,
     ];
-    final tabs = ['الكل', for (final g in groups.keys) '$kaserGroupPrefix$g'];
+    final tabs = ['الكل', for (final g in kaserGroupNames(groups, panelGroups)) '$kaserGroupPrefix$g'];
 
     final list = RefreshIndicator(
       onRefresh: () => KaserProbe.run(items, minGap: Duration.zero),
@@ -115,7 +116,7 @@ class KaserOfflineProxyList extends HookConsumerWidget {
 
     return Column(
       children: [
-        if (groups.isNotEmpty)
+        if (tabs.length > 1)
           SizedBox(
             height: 44,
             child: ListView(
