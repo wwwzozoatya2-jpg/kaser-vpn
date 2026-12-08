@@ -8,6 +8,7 @@ import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/core/router/bottom_sheets/bottom_sheets_notifier.dart';
 import 'package:hiddify/features/home/widget/connection_button.dart';
 import 'package:hiddify/features/home/widget/kaser_networks_list.dart';
+import 'package:hiddify/features/home/widget/kaser_traffic_row.dart';
 import 'package:hiddify/features/home/widget/local_proxy_hint.dart';
 import 'package:hiddify/features/kaser/kaser_device.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
@@ -176,6 +177,7 @@ class HomePage extends HookConsumerWidget {
                                 ],
                               ),
                             ),
+                            const KaserTrafficRow(),
                             // Kaser: the one network selector card under the connect button.
                             const KaserNetworksList(),
                             const SliverFillRemaining(

@@ -9,6 +9,7 @@ import 'package:gap/gap.dart';
 import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/core/preferences/preferences_provider.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
+import 'package:hiddify/features/home/widget/kaser_config_groups.dart';
 import 'package:hiddify/features/profile/data/profile_data_providers.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/features/proxy/data/proxy_data_providers.dart';
@@ -424,6 +425,12 @@ class KaserNetworkSheet extends HookConsumerWidget {
     final theme = Theme.of(context);
     final query = useState('');
     final tab = useState('⭐');
+    final prefs = ref.watch(sharedPreferencesProvider).value;
+    final groups = useValueListenable(kaserGroups);
+    useEffect(() {
+      Future.microtask(() => kaserGroupsLoad(prefs));
+      return null;
+    }, [prefs != null]);
     final probes = useValueListenable(kaserProbes);
     final delayOf = kaserDelays(probes, ref.watch(proxiesOverviewNotifierProvider).value);
     final fastest = kaserFastest(items, delayOf);
@@ -435,14 +442,18 @@ class KaserNetworkSheet extends HookConsumerWidget {
     final countries = <String>{
       for (final item in items) ...item.countries,
     }.toList();
-    final tabs = ['⭐', 'الكل', ...countries];
+    final tabs = ['⭐', 'الكل', for (final g in groups.keys) '$kaserGroupPrefix$g', ...countries];
 
     final filtered = [
       for (final item in kaserSortedByDelay(items, delayOf))
         if (query.value.isEmpty || item.display.toLowerCase().contains(query.value.toLowerCase()))
           if (tab.value == 'الكل' ||
               (tab.value == '⭐' && _isRecommended(item, items, delayOf)) ||
-              (tab.value != '⭐' && tab.value != 'الكل' && item.countries.contains(tab.value)))
+              kaserTabHasTag(groups, tab.value, item.tag) ||
+              (tab.value != '⭐' &&
+                  tab.value != 'الكل' &&
+                  !tab.value.startsWith(kaserGroupPrefix) &&
+                  item.countries.contains(tab.value)))
             item,
     ];
 
@@ -504,6 +515,7 @@ class KaserNetworkSheet extends HookConsumerWidget {
                 final delay = delayOf[item.tag];
                 return InkWell(
                   onTap: () => onSelect(item),
+                  onLongPress: () => kaserGroupsDialog(context, prefs, item.tag, item.display),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                     child: Row(
@@ -546,6 +558,13 @@ class KaserNetworkSheet extends HookConsumerWidget {
                               fontWeight: FontWeight.w600,
                             ),
                           ),
+                        InkWell(
+                          onTap: () => kaserGroupsDialog(context, prefs, item.tag, item.display),
+                          child: Padding(
+                            padding: const EdgeInsets.all(6),
+                            child: Icon(Icons.folder_open_rounded, size: 18, color: theme.colorScheme.onSurfaceVariant),
+                          ),
+                        ),
                       ],
                     ),
                   ),
