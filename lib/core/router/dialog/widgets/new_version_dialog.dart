@@ -114,7 +114,10 @@ class NewVersionDialog extends HookConsumerWidget with PresLogger {
                 AppUpdaterFailed(:final error) => [
                   const Gap(16),
                   Text(
-                    '${text.failed}\n${t.presentShortError(error)}',
+                    '${text.failed}\n${t.errorToPair(error).type}'
+                    '${t.errorToPair(error).message == null ? '' : '\n${t.errorToPair(error).message}'}',
+                    maxLines: 7,
+                    overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error),
                   ),
                 ],
