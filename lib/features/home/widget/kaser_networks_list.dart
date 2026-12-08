@@ -424,7 +424,7 @@ class KaserNetworkSheet extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final query = useState('');
-    final tab = useState('⭐');
+    final tab = useState('الكل');
     final prefs = ref.watch(sharedPreferencesProvider).value;
     final groups = useValueListenable(kaserGroups);
     final panelGroups = useValueListenable(kaserPanelGroups);
@@ -443,16 +443,14 @@ class KaserNetworkSheet extends HookConsumerWidget {
     final countries = <String>{
       for (final item in items) ...item.countries,
     }.toList();
-    final tabs = ['⭐', 'الكل', for (final g in kaserGroupNames(groups, panelGroups)) '$kaserGroupPrefix$g', ...countries];
+    final tabs = ['الكل', for (final g in kaserGroupNames(groups, panelGroups)) '$kaserGroupPrefix$g', ...countries];
 
     final filtered = [
       for (final item in kaserSortedByDelay(items, delayOf))
         if (query.value.isEmpty || item.display.toLowerCase().contains(query.value.toLowerCase()))
           if (tab.value == 'الكل' ||
-              (tab.value == '⭐' && _isRecommended(item, items, delayOf)) ||
               kaserTabHasTag(groups, tab.value, item.tag, display: item.display) ||
-              (tab.value != '⭐' &&
-                  tab.value != 'الكل' &&
+              (tab.value != 'الكل' &&
                   !tab.value.startsWith(kaserGroupPrefix) &&
                   item.countries.contains(tab.value)))
             item,
@@ -576,13 +574,5 @@ class KaserNetworkSheet extends HookConsumerWidget {
         ],
       ),
     );
-  }
-
-  /// Recommended: the ten best measured pings; before any test, the first ten.
-  static bool _isRecommended(KaserNetworkItem item, List<KaserNetworkItem> items, Map<String, int> delayOf) {
-    final measured = items.where((i) => ConnectionConst.isValidDelay(delayOf[i.tag] ?? 0)).toList()
-      ..sort((a, b) => delayOf[a.tag]!.compareTo(delayOf[b.tag]!));
-    if (measured.isNotEmpty) return measured.take(10).contains(item);
-    return items.take(10).contains(item);
   }
 }
