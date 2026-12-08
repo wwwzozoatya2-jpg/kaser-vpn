@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/core/preferences/preferences_provider.dart';
+import 'package:hiddify/features/home/widget/kaser_config_groups.dart';
 import 'package:hiddify/features/home/widget/kaser_networks_list.dart';
 import 'package:hiddify/features/profile/data/profile_data_providers.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
@@ -26,6 +27,12 @@ class KaserOfflineProxyList extends HookConsumerWidget {
     final prefs = ref.watch(sharedPreferencesProvider).value;
     final picked = useState<String?>(null);
     final loaded = useState(false);
+    final tab = useState('الكل');
+    final groups = useValueListenable(kaserGroups);
+    useEffect(() {
+      Future.microtask(() => kaserGroupsLoad(prefs));
+      return null;
+    }, [prefs != null]);
     if (!loaded.value && prefs != null) {
       loaded.value = true;
       picked.value = prefs.getString(_pickedKey);
@@ -54,9 +61,13 @@ class KaserOfflineProxyList extends HookConsumerWidget {
     if (items.isEmpty) return fallback;
 
     final delayOf = kaserDelays(probes, null);
-    final sorted = kaserSortedByDelay(items, delayOf);
+    final sorted = [
+      for (final item in kaserSortedByDelay(items, delayOf))
+        if (tab.value == 'الكل' || kaserTabHasTag(groups, tab.value, item.tag)) item,
+    ];
+    final tabs = ['الكل', for (final g in groups.keys) '$kaserGroupPrefix$g'];
 
-    return RefreshIndicator(
+    final list = RefreshIndicator(
       onRefresh: () => KaserProbe.run(items, minGap: Duration.zero),
       child: ListView.separated(
         physics: const AlwaysScrollableScrollPhysics(),
@@ -76,14 +87,23 @@ class KaserOfflineProxyList extends HookConsumerWidget {
             ),
             title: Text(item.display, maxLines: 1, overflow: TextOverflow.ellipsis),
             subtitle: Text('$flags${item.type}'),
-            trailing: delay == null || delay <= 0
-                ? null
-                : Text(
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (delay != null && delay > 0)
+                  Text(
                     answers ? '${delay}ms' : 'X',
                     style: theme.textTheme.labelMedium?.copyWith(
                       color: answers ? Colors.lightGreen : theme.colorScheme.error,
                     ),
                   ),
+                IconButton(
+                  icon: Icon(Icons.folder_open_rounded, size: 20, color: theme.colorScheme.onSurfaceVariant),
+                  onPressed: () => kaserGroupsDialog(context, prefs, item.tag, item.display),
+                ),
+              ],
+            ),
+            onLongPress: () => kaserGroupsDialog(context, prefs, item.tag, item.display),
             onTap: () async {
               picked.value = item.tag;
               await prefs?.setString(_pickedKey, item.tag);
@@ -91,6 +111,32 @@ class KaserOfflineProxyList extends HookConsumerWidget {
           );
         },
       ),
+    );
+
+    return Column(
+      children: [
+        if (groups.isNotEmpty)
+          SizedBox(
+            height: 44,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              children: [
+                for (final t in tabs)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 3),
+                    child: ChoiceChip(
+                      label: Text(t),
+                      selected: tab.value == t,
+                      onSelected: (_) => tab.value = t,
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        Expanded(child: list),
+      ],
     );
   }
 }
