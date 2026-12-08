@@ -7,6 +7,7 @@ import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/core/model/failures.dart';
 import 'package:hiddify/core/preferences/general_preferences.dart';
 import 'package:hiddify/features/app_update/model/install_kind.dart';
+import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
 import 'package:hiddify/features/app_update/model/remote_version_entity.dart';
 import 'package:hiddify/features/app_update/notifier/app_update_notifier.dart';
 import 'package:hiddify/features/app_update/notifier/app_updater.dart';
@@ -96,6 +97,16 @@ class NewVersionDialog extends HookConsumerWidget with PresLogger {
                       ref.read(Preferences.deleteApkAfterInstall.notifier).update(value ?? true),
                   title: Text(text.deleteApk),
                 ),
+              // a download through the VPN tunnel can stall or arrive broken: say so before it starts
+              if (ref.watch(serviceRunningProvider) &&
+                  ref.watch(installKindProvider) == InstallKind.androidApk &&
+                  (updater is AppUpdaterIdle || updater is AppUpdaterFailed)) ...[
+                const Gap(12),
+                Text(
+                  'الـ VPN شغال: أوقفه قبل التحديث عشان التنزيل يخلص سليم.',
+                  style: theme.textTheme.bodySmall?.copyWith(color: Colors.amber),
+                ),
+              ],
               ...switch (updater) {
                 AppUpdaterDownloading(:final progress) => [
                   const Gap(16),
