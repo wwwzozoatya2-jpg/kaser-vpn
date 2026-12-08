@@ -201,7 +201,8 @@ async function handleVersion(request, env, url) {
   if (!/^[a-f0-9]{24}$/.test(id) || !/^[a-f0-9]{48}$/.test(token)) return json({ ok: false }, 403);
   const dev = await env.KASER_KV.get(`dev:${id}`, 'json');
   if (!dev || !dev.enabled || !(await safeEqual(dev.token, token))) return json({ ok: false }, 403);
-  return json({ ok: true, v: await configVersion(env) });
+  const groups = (await env.KASER_KV.get('cfg:groups', 'json')) || {};
+  return json({ ok: true, v: await configVersion(env), groups });
 }
 
 /* ---------------- API الأدمن ---------------- */
@@ -261,13 +262,27 @@ async function handleApi(request, env, path) {
 
   if (path === '/api/state' && request.method === 'GET') {
     const global = (await env.KASER_KV.get('cfg:global', 'json')) || [];
-    return json({ ok: true, global, devices: await listDevices(env) });
+    const groups = (await env.KASER_KV.get('cfg:groups', 'json')) || {};
+    return json({ ok: true, global, groups, devices: await listDevices(env) });
   }
 
   if (path === '/api/global' && request.method === 'POST') {
     let body; try { body = await request.json(); } catch { return json({ ok: false }, 400); }
     await env.KASER_KV.put('cfg:global', JSON.stringify(splitConfigs(body.configs)));
     await bumpVersion(env);
+    return json({ ok: true });
+  }
+
+  if (path === '/api/groups' && request.method === 'POST') {
+    let body; try { body = await request.json(); } catch { return json({ ok: false }, 400); }
+    const out = {};
+    const src = body && typeof body.groups === 'object' && body.groups ? body.groups : {};
+    for (const k of Object.keys(src).slice(0, 500)) {
+      const name = String(k).trim().slice(0, 200);
+      const group = String(src[k] || '').trim().slice(0, 60);
+      if (name && group) out[name] = group;
+    }
+    await env.KASER_KV.put('cfg:groups', JSON.stringify(out));
     return json({ ok: true });
   }
 
@@ -378,6 +393,15 @@ const ADMIN_HTML = `<!DOCTYPE html>
       <div class="msg" id="globalMsg"></div>
       <button onclick="saveGlobal()">حفظ</button>
     </div>
+
+    <h2>المجموعات</h2>
+    <div class="sub">اكتب اسم المجموعة قدام كل كونفيج (مثال: راوتر اتصالات). بتظهر كتابات في التطبيق على كل الأجهزة.</div>
+    <div class="card">
+      <datalist id="gl"></datalist>
+      <div id="groupsBox"></div>
+      <div class="msg" id="groupsMsg"></div>
+      <button onclick="saveGroups()">حفظ المجموعات</button>
+    </div>
   </div>
 </div>
 <script>
@@ -418,6 +442,7 @@ async function loadState() {
     document.getElementById('app').classList.remove('hidden');
     document.getElementById('global').value = (s.global || []).join('\\n');
     renderDevices(s.devices || []);
+    renderGroups(s.global || [], s.groups || {});
   } catch (e) { /* الرسالة ظهرت */ }
 }
 
@@ -431,17 +456,17 @@ function renderDevices(devs) {
       : (d.name || d.approvedAt ? '<span class="badge b-off">موقوف</span>' : '<span class="badge b-wait">في الانتظار</span>');
     const approve = d.enabled ? '' :
       '<div class="row" style="margin-top:8px"><input type="text" id="nm-' + d.id + '" placeholder="اسم صاحب الجهاز (مثال: ماما)">' +
-      '<button onclick="approve(\'' + d.id + '\')">تفعيل</button></div>';
+      '<button onclick="approve(\\'' + d.id + '\\')">تفعيل</button></div>';
     const manage = d.enabled ?
       '<div class="row" style="margin-top:8px">' +
-      '<button class="ghost" onclick="toggleDev(\'' + d.id + '\', false)">إيقاف مؤقت</button>' +
-      '<button class="danger" onclick="delDev(\'' + d.id + '\')">حذف</button></div>'
+      '<button class="ghost" onclick="toggleDev(\\'' + d.id + '\\', false)">إيقاف مؤقت</button>' +
+      '<button class="danger" onclick="delDev(\\'' + d.id + '\\')">حذف</button></div>'
       : (d.name || d.approvedAt ? '<div class="row" style="margin-top:8px">' +
-      '<button class="ghost" onclick="toggleDev(\'' + d.id + '\', true)">تشغيل تاني</button>' +
-      '<button class="danger" onclick="delDev(\'' + d.id + '\')">حذف</button></div>' : '');
+      '<button class="ghost" onclick="toggleDev(\\'' + d.id + '\\', true)">تشغيل تاني</button>' +
+      '<button class="danger" onclick="delDev(\\'' + d.id + '\\')">حذف</button></div>' : '');
     const extra = '<details><summary>كونفيجات إضافية للجهاز ده بس (اختياري)</summary>' +
       '<textarea id="cf-' + d.id + '" placeholder="سطر لكل كونفيج">' + esc((d.configs || []).join('\\n')) + '</textarea>' +
-      '<div class="row" style="margin-top:6px"><button class="ghost" onclick="saveDevConfigs(\'' + d.id + '\')">حفظ الإضافية</button></div></details>';
+      '<div class="row" style="margin-top:6px"><button class="ghost" onclick="saveDevConfigs(\\'' + d.id + '\\')">حفظ الإضافية</button></div></details>';
     return '<div class="dev"><div class="row" style="justify-content:space-between"><b>' + esc(d.name || 'بدون اسم') + '</b>' + badge + '</div>' +
       '<div class="id">' + d.id + '</div>' + approve + manage + extra + '</div>';
   }).join('');
@@ -456,11 +481,34 @@ async function approve(id) {
 async function toggleDev(id, on) { await api(on ? '/api/device/enable' : '/api/device/disable', 'POST', { id }); loadState(); }
 async function delDev(id) { if (confirm('متأكد إنك عايز تحذف الجهاز ده؟')) { await api('/api/device/delete', 'POST', { id }); loadState(); } }
 async function saveDevConfigs(id) { await api('/api/device/configs', 'POST', { id, configs: document.getElementById('cf-' + id).value }); loadState(); }
+function cfgName(l) {
+  const h = l.lastIndexOf('#');
+  if (h < 0 || h === l.length - 1) return l;
+  try { return decodeURIComponent(l.slice(h + 1)).trim(); } catch (e) { return l.slice(h + 1).trim(); }
+}
+function renderGroups(global, groups) {
+  const names = [...new Set((global || []).map(cfgName))];
+  const known = [...new Set(Object.values(groups || {}))];
+  document.getElementById('gl').innerHTML = known.map(g => '<option value="' + esc(g) + '">').join('');
+  document.getElementById('groupsBox').innerHTML = names.map(n =>
+    '<div class="row" style="margin-bottom:6px"><div style="flex:1;min-width:140px">' + esc(n) + '</div>' +
+    '<input type="text" list="gl" data-n="' + esc(n) + '" value="' + esc((groups || {})[n] || '') + '" placeholder="المجموعة" style="flex:1;min-width:120px"></div>'
+  ).join('') || '<div class="sub">احفظ الكونفيجات الأول</div>';
+}
+async function saveGroups() {
+  const g = {};
+  document.querySelectorAll('#groupsBox input[data-n]').forEach(i => { const v = i.value.trim(); if (v) g[i.dataset.n] = v; });
+  await api('/api/groups', 'POST', { groups: g });
+  const m = document.getElementById('groupsMsg');
+  m.textContent = 'اتحفظت ✓'; m.className = 'msg ok';
+  setTimeout(() => { m.textContent = ''; }, 2000);
+}
 async function saveGlobal() {
   await api('/api/global', 'POST', { configs: document.getElementById('global').value });
   const m = document.getElementById('globalMsg');
   m.textContent = 'اتحفظت ✓'; m.className = 'msg ok';
   setTimeout(() => { m.textContent = ''; }, 2000);
+  loadState();
 }
 </script>
 </body>
