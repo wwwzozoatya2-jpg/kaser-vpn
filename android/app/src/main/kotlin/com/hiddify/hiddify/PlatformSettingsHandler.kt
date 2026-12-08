@@ -250,16 +250,28 @@ class PlatformSettingsHandler : FlutterPlugin, MethodChannel.MethodCallHandler, 
                         return@runCatching
                     }
                     val file = java.io.File(call.arguments as String)
+                    check(file.exists()) { "The downloaded update file is missing: ${file.name}" }
                     val uri = androidx.core.content.FileProvider.getUriForFile(
                         context,
                         "${context.packageName}.updates",
                         file
                     )
-                    context.startActivity(
-                        Intent(Intent.ACTION_VIEW)
-                            .setDataAndType(uri, "application/vnd.android.package-archive")
-                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-                    )
+                    try {
+                        context.startActivity(
+                            Intent(Intent.ACTION_VIEW)
+                                .setDataAndType(uri, "application/vnd.android.package-archive")
+                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    } catch (e: android.content.ActivityNotFoundException) {
+                        // some ROMs have no handler for a plain VIEW of an APK: ask the package installer itself
+                        @Suppress("DEPRECATION")
+                        context.startActivity(
+                            Intent(Intent.ACTION_INSTALL_PACKAGE)
+                                .setData(uri)
+                                .putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
+                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }
                     success("started")
                     // a failure is answered too: unanswered, the update stayed on "Starting the
                     // installer..." for good (no installer on the ROM, a file it could not share)
