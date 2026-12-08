@@ -11,12 +11,39 @@ const kaserGroupPrefix = '📁 ';
 
 /// Group name -> tags of the configs in it. Kept in shared preferences.
 final ValueNotifier<Map<String, List<String>>> kaserGroups = ValueNotifier(<String, List<String>>{});
+
+/// Config display name -> group, as set in the panel and synced from the worker.
+final ValueNotifier<Map<String, String>> kaserPanelGroups = ValueNotifier(<String, String>{});
+const _panelKey = "kaser.panel-groups";
 bool _groupsLoaded = false;
+
+/// Panel groups arrive with the version check; keep the last good copy for offline.
+Future<void> kaserPanelGroupsStore(Object? raw) async {
+  if (raw is! Map) return;
+  final next = <String, String>{
+    for (final e in raw.entries)
+      if (e.value is String && (e.value as String).isNotEmpty) e.key.toString(): e.value as String,
+  };
+  kaserPanelGroups.value = next;
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_panelKey, jsonEncode(next));
+  } catch (_) {}
+}
+
+/// Group tab names: the panel's first, then the ones made on the phone.
+List<String> kaserGroupNames(Map<String, List<String>> local, Map<String, String> panel) =>
+    {...panel.values, ...local.keys}.toList();
 
 void kaserGroupsLoad(SharedPreferences? prefs) {
   if (_groupsLoaded || prefs == null) return;
   _groupsLoaded = true;
   try {
+    final panelRaw = prefs.getString(_panelKey);
+    if (panelRaw != null && kaserPanelGroups.value.isEmpty) {
+      final p = jsonDecode(panelRaw) as Map<String, dynamic>;
+      kaserPanelGroups.value = {for (final e in p.entries) e.key: e.value.toString()};
+    }
     final raw = prefs.getString(_groupsKey);
     if (raw == null) return;
     final decoded = jsonDecode(raw) as Map<String, dynamic>;
@@ -32,9 +59,12 @@ Future<void> kaserGroupsSet(SharedPreferences? prefs, Map<String, List<String>> 
 }
 
 /// True when [tab] is a group tab holding [tag].
-bool kaserTabHasTag(Map<String, List<String>> groups, String tab, String tag) {
+bool kaserTabHasTag(Map<String, List<String>> groups, String tab, String tag, {String? display}) {
   if (!tab.startsWith(kaserGroupPrefix)) return false;
-  return groups[tab.substring(kaserGroupPrefix.length)]?.contains(tag) ?? false;
+  final name = tab.substring(kaserGroupPrefix.length);
+  if (groups[name]?.contains(tag) ?? false) return true;
+  final panel = kaserPanelGroups.value;
+  return panel[display ?? tag] == name || panel[tag] == name;
 }
 
 Future<void> kaserGroupsDialog(BuildContext context, SharedPreferences? prefs, String tag, String title) {

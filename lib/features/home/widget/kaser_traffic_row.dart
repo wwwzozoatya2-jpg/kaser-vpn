@@ -1,24 +1,18 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:gap/gap.dart';
-import 'package:hiddify/core/preferences/preferences_provider.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
 import 'package:hiddify/features/stats/notifier/stats_notifier.dart';
 import 'package:hiddify/utils/number_formatters.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-/// Running total of everything used through the app, across connections.
-const _totalKey = "kaser.traffic-total";
-
-/// Live speed and data used, shown under the connect button while connected.
-class KaserTrafficRow extends HookConsumerWidget {
+/// Live speed and this connection's data, shown under the connect button while connected.
+class KaserTrafficRow extends ConsumerWidget {
   const KaserTrafficRow({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final running = ref.watch(serviceRunningProvider);
-    final prefs = ref.watch(sharedPreferencesProvider).value;
     final (up, down, upTotal, downTotal) = ref.watch(
       statsNotifierProvider.select((stats) {
         final s = stats.asData?.value;
@@ -27,39 +21,9 @@ class KaserTrafficRow extends HookConsumerWidget {
             : (s.uplink.toInt(), s.downlink.toInt(), s.uplinkTotal.toInt(), s.downlinkTotal.toInt());
       }),
     );
-    final session = up == 0 && down == 0 && upTotal == 0 && downTotal == 0 ? 0 : upTotal + downTotal;
-    final base = useState<int?>(null);
-    final lastWrite = useRef(DateTime.fromMillisecondsSinceEpoch(0));
-    final latest = useRef(0);
-    latest.value = session;
-
-    // the saved total from before this connection, read once
-    useEffect(() {
-      if (prefs != null && base.value == null) {
-        Future.microtask(() => base.value = prefs.getInt(_totalKey) ?? 0);
-      }
-      return null;
-    }, [prefs != null]);
-
-    // keep the saved total up to date, at most every ten seconds, and once more on the way out
-    useEffect(() {
-      final b = base.value;
-      if (prefs != null && b != null && DateTime.now().difference(lastWrite.value).inSeconds >= 10) {
-        lastWrite.value = DateTime.now();
-        prefs.setInt(_totalKey, b + session);
-      }
-      return null;
-    }, [session, base.value]);
-    useEffect(() {
-      return () {
-        final b = base.value;
-        if (prefs != null && b != null) prefs.setInt(_totalKey, b + latest.value);
-      };
-    }, [prefs != null, base.value]);
 
     if (!running) return const SliverToBoxAdapter(child: SizedBox.shrink());
 
-    final total = (base.value ?? 0) + session;
     final muted = theme.colorScheme.onSurfaceVariant;
 
     Widget cell(IconData icon, Color color, String value, String label) => Expanded(
@@ -107,8 +71,8 @@ class KaserTrafficRow extends HookConsumerWidget {
                 const Gap(10),
                 Row(
                   children: [
-                    cell(Icons.data_usage_rounded, theme.colorScheme.primary, session.size(), 'هذه الجلسة'),
-                    cell(Icons.storage_rounded, theme.colorScheme.primary, total.size(), 'الإجمالي'),
+                    cell(Icons.arrow_downward_rounded, Colors.lightGreen, downTotal.size(), 'إجمالي التحميل'),
+                    cell(Icons.arrow_upward_rounded, Colors.lightBlue, upTotal.size(), 'إجمالي الرفع'),
                   ],
                 ),
               ],

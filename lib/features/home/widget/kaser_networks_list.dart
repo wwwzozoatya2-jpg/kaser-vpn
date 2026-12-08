@@ -427,6 +427,7 @@ class KaserNetworkSheet extends HookConsumerWidget {
     final tab = useState('⭐');
     final prefs = ref.watch(sharedPreferencesProvider).value;
     final groups = useValueListenable(kaserGroups);
+    final panelGroups = useValueListenable(kaserPanelGroups);
     useEffect(() {
       Future.microtask(() => kaserGroupsLoad(prefs));
       return null;
@@ -442,14 +443,14 @@ class KaserNetworkSheet extends HookConsumerWidget {
     final countries = <String>{
       for (final item in items) ...item.countries,
     }.toList();
-    final tabs = ['⭐', 'الكل', for (final g in groups.keys) '$kaserGroupPrefix$g', ...countries];
+    final tabs = ['⭐', 'الكل', for (final g in kaserGroupNames(groups, panelGroups)) '$kaserGroupPrefix$g', ...countries];
 
     final filtered = [
       for (final item in kaserSortedByDelay(items, delayOf))
         if (query.value.isEmpty || item.display.toLowerCase().contains(query.value.toLowerCase()))
           if (tab.value == 'الكل' ||
               (tab.value == '⭐' && _isRecommended(item, items, delayOf)) ||
-              kaserTabHasTag(groups, tab.value, item.tag) ||
+              kaserTabHasTag(groups, tab.value, item.tag, display: item.display) ||
               (tab.value != '⭐' &&
                   tab.value != 'الكل' &&
                   !tab.value.startsWith(kaserGroupPrefix) &&
