@@ -1,0 +1,96 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_hooks/flutter_hooks.dart';
+import 'package:hiddify/core/model/constants.dart';
+import 'package:hiddify/core/preferences/preferences_provider.dart';
+import 'package:hiddify/features/home/widget/kaser_networks_list.dart';
+import 'package:hiddify/features/profile/data/profile_data_providers.dart';
+import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+
+/// Same key the home selector uses: a pick made here is applied when the service comes up.
+const _pickedKey = "kaser.home-picked-tag";
+
+/// The Proxy tab's list when the core gives no group (not connected): the servers of the active
+/// profile's saved config, pinged by a quick connection test, with the pick kept for the next
+/// connect. Pull down to test again.
+class KaserOfflineProxyList extends HookConsumerWidget {
+  const KaserOfflineProxyList({super.key, required this.fallback});
+
+  /// Shown when the profile has no servers to list.
+  final Widget fallback;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final profileId = ref.watch(activeProfileProvider.select((p) => p.value?.id));
+    final prefs = ref.watch(sharedPreferencesProvider).value;
+    final picked = useState<String?>(null);
+    final loaded = useState(false);
+    if (!loaded.value && prefs != null) {
+      loaded.value = true;
+      picked.value = prefs.getString(_pickedKey);
+    }
+
+    final itemsAsync = useFuture(
+      useMemoized(() async {
+        final id = profileId;
+        if (id == null) return const <KaserNetworkItem>[];
+        final repo = await ref.read(profileRepositoryProvider.future);
+        final result = await repo.getRawConfig(id).run();
+        return result.fold((failure) => const <KaserNetworkItem>[], parseKaserNetworkItems);
+      }, [profileId]),
+    );
+    final items = itemsAsync.data ?? const <KaserNetworkItem>[];
+    final probes = useValueListenable(kaserProbes);
+
+    useEffect(() {
+      if (items.isNotEmpty) {
+        KaserProbe.run(items, minGap: const Duration(seconds: 30));
+      }
+      return null;
+    }, [items.length, profileId]);
+
+    if (!itemsAsync.hasData) return const Center(child: CircularProgressIndicator());
+    if (items.isEmpty) return fallback;
+
+    final delayOf = kaserDelays(probes, null);
+    final sorted = kaserSortedByDelay(items, delayOf);
+
+    return RefreshIndicator(
+      onRefresh: () => KaserProbe.run(items, minGap: Duration.zero),
+      child: ListView.separated(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.only(bottom: 24),
+        itemCount: sorted.length,
+        separatorBuilder: (context, index) => const Divider(height: 1, indent: 52),
+        itemBuilder: (context, index) {
+          final item = sorted[index];
+          final selected = item.tag == picked.value;
+          final delay = delayOf[item.tag];
+          final answers = delay != null && ConnectionConst.isValidDelay(delay);
+          final flags = item.countries.isEmpty ? '' : '${item.countries.join(' ')} ';
+          return ListTile(
+            leading: Icon(
+              selected ? Icons.radio_button_checked : Icons.radio_button_off,
+              color: selected ? theme.colorScheme.primary : theme.colorScheme.onSurfaceVariant,
+            ),
+            title: Text(item.display, maxLines: 1, overflow: TextOverflow.ellipsis),
+            subtitle: Text('$flags${item.type}'),
+            trailing: delay == null || delay <= 0
+                ? null
+                : Text(
+                    answers ? '${delay}ms' : 'X',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: answers ? Colors.lightGreen : theme.colorScheme.error,
+                    ),
+                  ),
+            onTap: () async {
+              picked.value = item.tag;
+              await prefs?.setString(_pickedKey, item.tag);
+            },
+          );
+        },
+      ),
+    );
+  }
+}
