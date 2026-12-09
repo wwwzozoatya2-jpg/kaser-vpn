@@ -49,12 +49,13 @@ CORE_PRODUCT_NAME=hiddify-core
 CORE_NAME=hiddify-lib
 LIB_NAME=hiddify-core
 
-# CORE_URL can come from the environment, or from the .core-url file at the repo
-# root, when we build against a core we compiled ourselves.
-ifeq ($(strip $(CORE_URL)),)
-CORE_URL=$(strip $(shell cat .core-url 2>/dev/null))
+# The Android app can build against a core we compiled ourselves: put its release
+# URL in .core-url. Desktop builds keep the upstream core.
+ANDROID_CORE_URL=$(strip $(shell cat .core-url 2>/dev/null))
+ifeq ($(strip $(ANDROID_CORE_URL)),)
+ANDROID_CORE_URL=$(CORE_URL)
 endif
-ifeq ($(strip $(CORE_URL)),)
+
 ifeq ($(CHANNEL),prod)
 	CORE_URL=https://github.com/hiddify/hiddify-core/releases/download/v$(core.version)
 else
@@ -499,7 +500,7 @@ ios-simulator-validate:
 
 android-libs:
 	$(MKDIR) $(ANDROID_OUT) || echo Folder already exists. Skipping...
-	curl -fL --retry 5 --retry-delay 5 --retry-all-errors $(CORE_URL)/$(CORE_NAME)-android.tar.gz | tar xz -C $(ANDROID_OUT)/
+	curl -fL --retry 5 --retry-delay 5 --retry-all-errors $(ANDROID_CORE_URL)/$(CORE_NAME)-android.tar.gz | tar xz -C $(ANDROID_OUT)/
 
 android-apk-libs: android-libs
 android-aab-libs: android-libs
