@@ -252,7 +252,8 @@ class RulesNotifier extends _$RulesNotifier with AppLogger {
       if (builtin == null) {
         rules.add(rule);
       } else if (missing.remove(builtin)) {
-        rules.add(builtin.ruleAtLevel(familyLevel)..enabled = rule.enabled);
+        // the adult block is never off, whatever a list saved before this build says
+        rules.add(builtin.ruleAtLevel(familyLevel)..enabled = builtin == BuiltinRule.blockAdult || rule.enabled);
       }
     }
     return _updateListOrder([
@@ -261,19 +262,20 @@ class RulesNotifier extends _$RulesNotifier with AppLogger {
     ]);
   }
 
-  /// The switch a missing built-in starts with. The family rules follow the
-  /// protection level, so a fresh list at off or low starts with them switched out.
+  /// The switch a missing built-in starts with. Adult sites are blocked at every level, so only the
+  /// ad rule follows the level.
   bool _defaultEnabled(BuiltinRule builtin, FamilyBlockLevel level) {
     if (builtin == BuiltinRule.blockAds) return level == FamilyBlockLevel.medium || level == FamilyBlockLevel.high;
-    if (builtin == BuiltinRule.blockAdult) return level != FamilyBlockLevel.off;
+    if (builtin == BuiltinRule.blockAdult) return true;
     return builtin.enabledByDefault;
   }
 
-  /// The family rules' switches and content at [level]: off stops both, low blocks
-  /// adult sites only, medium adds moderate ad blocking, high widens both lists.
+  /// The family rules' switches and content at [level]: adult sites are always blocked, medium adds
+  /// moderate ad blocking, high widens the ad list.
   void _applyFamilyLevel(FamilyBlockLevel level) {
     final adsOn = level == FamilyBlockLevel.medium || level == FamilyBlockLevel.high;
-    final adultOn = level != FamilyBlockLevel.off;
+    // never off: the level only decides how much more is blocked
+    const adultOn = true;
     state = [
       for (final rule in state)
         if (BuiltinRule.of(rule) == BuiltinRule.blockAds)
