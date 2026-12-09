@@ -139,24 +139,20 @@ class RuleTile extends HookConsumerWidget {
                 ],
               ),
               trailing: Switch(
-                value: rule.enabled,
-                onChanged: (value) async {
-                  // Kaser: the family rules' switches move the protection level: the
-                  // adult rule between off and medium, the ad rule between low and medium
-                  if (builtin == BuiltinRule.blockAdult) {
-                    await ref
-                        .read(ConfigOptions.familyBlockLevel.notifier)
-                        .update(value ? FamilyBlockLevel.medium : FamilyBlockLevel.off);
-                    return;
-                  }
-                  if (builtin == BuiltinRule.blockAds) {
-                    await ref
-                        .read(ConfigOptions.familyBlockLevel.notifier)
-                        .update(value ? FamilyBlockLevel.medium : FamilyBlockLevel.low);
-                    return;
-                  }
-                  await ref.read(rulesNotifierProvider.notifier).updateEnabled(value, rule.listOrder);
-                },
+                value: builtin == BuiltinRule.blockAdult ? true : rule.enabled,
+                // Kaser: adult sites stay blocked at every level, so their rule has no off switch;
+                // the ad rule's switch moves the level between low and medium
+                onChanged: builtin == BuiltinRule.blockAdult
+                    ? null
+                    : (value) async {
+                        if (builtin == BuiltinRule.blockAds) {
+                          await ref
+                              .read(ConfigOptions.familyBlockLevel.notifier)
+                              .update(value ? FamilyBlockLevel.medium : FamilyBlockLevel.low);
+                          return;
+                        }
+                        await ref.read(rulesNotifierProvider.notifier).updateEnabled(value, rule.listOrder);
+                      },
               ),
             ),
             SettingDetailChips<MapEntry>(
