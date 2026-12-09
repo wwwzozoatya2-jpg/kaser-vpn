@@ -49,10 +49,14 @@ CORE_PRODUCT_NAME=hiddify-core
 CORE_NAME=hiddify-lib
 LIB_NAME=hiddify-core
 
+# CORE_URL can come from the environment: the release workflow passes it from a
+# repository variable when we build against a core we compiled ourselves.
+ifeq ($(strip $(CORE_URL)),)
 ifeq ($(CHANNEL),prod)
 	CORE_URL=https://github.com/hiddify/hiddify-core/releases/download/v$(core.version)
 else
 	CORE_URL=https://github.com/hiddify/hiddify-core/releases/download/draft
+endif
 endif
 
 ifeq ($(CHANNEL),prod)
