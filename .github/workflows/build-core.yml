@@ -69,8 +69,8 @@ jobs:
 
       - name: Install gomobile
         run: |
-          go install github.com/sagernet/gomobile/cmd/gomobile@v0.1.4
-          go install github.com/sagernet/gomobile/cmd/gobind@v0.1.4
+          go install github.com/sagernet/gomobile/cmd/gomobile@v0.1.11
+          go install github.com/sagernet/gomobile/cmd/gobind@v0.1.11
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
 
       - name: Build the library
@@ -83,9 +83,11 @@ jobs:
           TAGS="${TAGS_INPUT:-$DEFAULT_TAGS}"
           echo "tags: $TAGS"
           mkdir -p bin
+          CGO_LDFLAGS="-O2 -g -s -w -Wl,-z,max-page-size=16384" \
           gomobile bind -v -androidapi=21 -javapkg=com.hiddify.core -libname=hiddify-core \
-            -tags="$TAGS" -trimpath -target=android -ldflags="-w -s" \
-            -o bin/hiddify-core.aar github.com/sagernet/sing-box/experimental/libbox ./platform/mobile
+            -tags="$TAGS" -trimpath -ldflags="-w -s -checklinkname=0 -buildid=" \
+            -target=android -o bin/hiddify-core.aar \
+            github.com/sagernet/sing-box/experimental/libbox ./platform/mobile
           ls -l bin/hiddify-core.aar
           unzip -l bin/hiddify-core.aar | grep -E "\.so|classes.jar"
 
