@@ -118,11 +118,6 @@ jobs:
 
       - name: Build
         shell: bash
-        env:
-          # Set the repository variable KASER_CORE_URL to build against a core we
-          # compiled ourselves instead of the upstream prebuilt one. Empty - the
-          # Makefile's default (upstream release for the pinned core version).
-          CORE_URL: ${{ vars.KASER_CORE_URL }}
         # Maven Central rate-limits shared runner IPs (HTTP 429) often enough that a single
         # attempt is flaky; retry with a cooldown — gradle keeps what it already downloaded.
         run: |
