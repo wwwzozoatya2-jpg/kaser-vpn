@@ -62,7 +62,7 @@ jobs:
         id: setup-ndk
         uses: nttld/setup-ndk@v1.4.0
         with:
-          ndk-version: r26b
+          ndk-version: r28
           add-to-path: true
           local-cache: false
           link-to-sdk: true
