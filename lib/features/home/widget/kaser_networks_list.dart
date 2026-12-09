@@ -14,6 +14,7 @@ import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
 import 'package:hiddify/features/home/widget/kaser_config_groups.dart';
 import 'package:hiddify/features/profile/data/profile_data_providers.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
+import 'package:hiddify/hiddifycore/hiddify_core_service_provider.dart';
 import 'package:hiddify/features/proxy/data/proxy_data_providers.dart';
 import 'package:hiddify/features/proxy/overview/proxies_overview_notifier.dart';
 import 'package:hiddify/utils/custom_loggers.dart';
@@ -247,21 +248,43 @@ abstract class KaserProbe {
   /// How many configs are tested at once.
   static const _workers = 6;
 
-  /// Tests the configs, at most once every [minGap]: a real request through each one, and through
-  /// [liveTest] while the service runs. A failure never reaches the service.
+  /// Tests the configs, at most once every [minGap]. The core's own url test does it when it can
+  /// ([coreTest]): the engine that connects, so every protocol it speaks is proven end to end.
+  /// Failing that, a real request through each config this build can speak ([_through]), and a TCP
+  /// connection for the rest. A failure never reaches the service.
   static Future<void> run(
     List<KaserNetworkItem> items, {
     Future<void> Function()? liveTest,
+    Future<Map<String, int>> Function()? coreTest,
+    Set<String> skip = const <String>{},
+    bool trustFailures = true,
     Duration minGap = const Duration(seconds: 30),
   }) async {
     if (_busy || DateTime.now().difference(_last) < minGap) return;
     _busy = true;
     _last = DateTime.now();
     try {
-      if (liveTest != null) return await liveTest();
+      if (liveTest != null) await liveTest();
       final delays = {...kaserProbes.value};
       final through = {...kaserThrough.value};
-      final queue = [...items];
+      // the core's own test, when it answered: its numbers are the connection's own
+      if (coreTest != null) {
+        final real = await coreTest();
+        if (real.isNotEmpty) {
+          for (final e in real.entries) {
+            if (!ConnectionConst.isValidDelay(e.value)) continue;
+            delays[e.key] = e.value;
+            through.add(e.key);
+          }
+          kaserProbes.value = delays;
+          kaserThrough.value = through;
+          return;
+        }
+      }
+      final queue = [
+        for (final item in items)
+          if (!skip.contains(item.tag)) item,
+      ];
       final deadline = DateTime.now().add(_budget);
       var next = 0;
       Future<void> worker() async {
@@ -269,6 +292,9 @@ abstract class KaserProbe {
           if (DateTime.now().isAfter(deadline)) return;
           final item = queue[next++];
           final result = await _probe(item);
+          // connected, a probe can fail because of the tunnel it went through, not the config:
+          // it may add a number, never take one away
+          if (!trustFailures && !ConnectionConst.isValidDelay(result.delay)) continue;
           if (result.delay > 0) delays[item.tag] = result.delay;
           if (result.through) {
             through.add(item.tag);
@@ -520,6 +546,32 @@ KaserNetworkItem? kaserFastest(
   return sorted.isNotEmpty && ConnectionConst.isValidDelay(delayOf[sorted.first.tag] ?? 0) ? sorted.first : null;
 }
 
+/// A config the core can run for its own url test with no connection: the profile's own outbounds,
+/// a direct way out, and no inbound at all, so nothing is tunnelled and no port is taken. Null when
+/// the profile is a list of links, which only this app can read.
+String? kaserTestConfig(String raw) {
+  final trimmed = raw.trim();
+  if (!trimmed.startsWith('{')) return null;
+  try {
+    final decoded = jsonDecode(trimmed);
+    if (decoded is! Map) return null;
+    final outbounds = <Map>[
+      for (final o in (decoded['outbounds'] as List? ?? const []))
+        if (o is Map && o['tag'] is String && o['type'] is String) o,
+    ];
+    if (outbounds.isEmpty) return null;
+    if (!outbounds.any((o) => o['tag'] == 'direct')) outbounds.add({'type': 'direct', 'tag': 'direct'});
+    return jsonEncode({
+      'log': {'disabled': true},
+      'inbounds': const <Object>[],
+      'outbounds': outbounds,
+      'route': {'final': 'direct'},
+    });
+  } catch (_) {
+    return null;
+  }
+}
+
 String _linkName(String link) {
   final hash = link.lastIndexOf('#');
   if (hash == -1 || hash == link.length - 1) return link;
@@ -551,51 +603,69 @@ class KaserNetworksList extends HookConsumerWidget with InfraLogger {
     final prefs = ref.watch(sharedPreferencesProvider).value;
     final picked = useState<String?>(null);
     final prefLoaded = useState(false);
+    // a tap made while the service was down, still waiting for the core to take it
+    final pendingPick = useState(false);
     if (!prefLoaded.value && prefs != null) {
       prefLoaded.value = true;
       picked.value = prefs.getString(_pickedTagPrefKey);
     }
 
-    final itemsAsync = useFuture(
+    final configAsync = useFuture(
       useMemoized(
         () async {
           final id = profileId;
-          if (id == null) return const <KaserNetworkItem>[];
+          if (id == null) return const (raw: '', items: <KaserNetworkItem>[]);
           final repo = await ref.read(profileRepositoryProvider.future);
           final result = await repo.getRawConfig(id).run();
           return result.fold(
             (failure) {
               loggy.warning("could not read profile config for home list", failure);
-              return const <KaserNetworkItem>[];
+              return const (raw: '', items: <KaserNetworkItem>[]);
             },
-            parseKaserNetworkItems,
+            (raw) => (raw: raw, items: parseKaserNetworkItems(raw)),
           );
         },
         [profileId],
       ),
     );
 
-    final items = itemsAsync.data ?? const <KaserNetworkItem>[];
+    final items = configAsync.data?.items ?? const <KaserNetworkItem>[];
+    final testConfig = kaserTestConfig(configAsync.data?.raw ?? '');
     final probes = useValueListenable(kaserProbes);
     final serviceRunning = ref.watch(serviceRunningProvider);
 
     Future<void> testNow({bool force = false}) => KaserProbe.run(
       items,
-      minGap: force ? const Duration(seconds: 30) : const Duration(minutes: 4),
+      minGap: force ? const Duration(seconds: 30) : const Duration(minutes: 2),
+      // connected, the core's own test is the number that counts: it dials each config the way the
+      // connection does. The probe only fills in what the core left unmeasured, and its failures (a
+      // tunnel in the way) never mark a config dead.
       liveTest: serviceRunning
           ? () async {
               final group = ref.read(proxiesOverviewNotifierProvider).value;
               if (group != null) await ref.read(proxyRepositoryProvider).urlTest(group.tag).run();
             }
           : null,
+      skip: serviceRunning
+          ? {if (ref.read(proxiesOverviewNotifierProvider).value?.selected case final tag?) tag}
+          : const <String>{},
+      trustFailures: !serviceRunning,
+      // offline, the core itself tests every config: the same engine that connects, so reality,
+      // vision, ws and grpc are tested too. It answers nothing when it cannot, and the probe stands
+      // in.
+      coreTest: !serviceRunning && testConfig != null
+          ? () => ref
+                .read(hiddifyCoreServiceProvider)
+                .urlTestWithoutService(testConfig, [for (final item in items) item.tag])
+          : null,
     );
 
-    // The list tests itself: when it shows, when the app comes back, then every five minutes while
-    // the app is open. Not in the background, so it costs no battery then.
+    // The list tests itself: when it shows, when the app comes back, then every three minutes while
+    // the app is open, so a number is never old. Not in the background, so it costs no battery then.
     useEffect(() {
       if (items.isEmpty) return null;
       testNow(force: true);
-      final timer = Timer.periodic(const Duration(minutes: 5), (_) {
+      final timer = Timer.periodic(const Duration(minutes: 3), (_) {
         if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) testNow();
       });
       final listener = AppLifecycleListener(onResume: testNow);
@@ -605,21 +675,24 @@ class KaserNetworksList extends HookConsumerWidget with InfraLogger {
       };
     }, [items.length, profileId, serviceRunning]);
 
-    // A tap while offline could not reach the core; apply it now that the
-    // live group carries the server. Runs after the frame because changeProxy
-    // writes provider state.
+    // A tap while offline could not reach the core; apply it once the live group carries the server.
+    // Only that tap: applying it whenever the two differ undid every switch made anywhere else, the
+    // fastest-in-group one among them. Runs after the frame because changeProxy writes provider state.
     useEffect(() {
+      if (!pendingPick.value) return null;
       final group = liveGroup;
       final wanted = picked.value;
-      if (group == null || wanted == null || group.selected == wanted) return null;
+      if (group == null || wanted == null) return null;
       if (!group.items.any((e) => e.tag == wanted)) return null;
+      pendingPick.value = false;
+      if (group.selected == wanted) return null;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         ref.read(proxiesOverviewNotifierProvider.notifier).changeProxy(group.tag, wanted);
       });
       return null;
-    }, [liveGroup?.selected, picked.value]);
+    }, [liveGroup?.selected, picked.value, pendingPick.value]);
 
-    if (profileId == null || (itemsAsync.hasData && items.isEmpty)) {
+    if (profileId == null || (configAsync.hasData && items.isEmpty)) {
       return const SliverToBoxAdapter(child: SizedBox.shrink());
     }
 
