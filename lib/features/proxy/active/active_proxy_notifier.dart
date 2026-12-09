@@ -9,6 +9,7 @@ import 'package:hiddify/core/notification/in_app_notification_controller.dart';
 import 'package:hiddify/core/preferences/general_preferences.dart';
 import 'package:hiddify/core/utils/throttler.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
+import 'package:hiddify/features/home/widget/kaser_config_groups.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/features/proxy/data/proxy_data_providers.dart';
 import 'package:hiddify/features/proxy/data/proxy_repository.dart';
@@ -232,15 +233,40 @@ class ActiveProxyNotifier extends _$ActiveProxyNotifier with AppLogger {
     }).run();
   }
 
-  /// Hands [mainGroup]'s choice to the lowest-delay group.
+  /// Hands [mainGroup]'s choice to the fastest config of the group the pick is in, so the user stays
+  /// in the group he chose; the lowest group over every config when the pick is in no group, or
+  /// nothing in its group answers.
   Future<void> switchToLowest(String mainGroup) async {
     await ref.read(hapticServiceProvider.notifier).lightImpact();
-    await ref.read(proxyRepositoryProvider).selectProxy(mainGroup, lowestGroupTag).map((_) => true).getOrElse((err) {
-      loggy.warning("error switching to lowest", err);
+    final target = _fastestInPickGroup() ?? lowestGroupTag;
+    await ref.read(proxyRepositoryProvider).selectProxy(mainGroup, target).map((_) => true).getOrElse((err) {
+      loggy.warning("error switching to fastest", err);
       final t = ref.read(translationsProvider).requireValue;
       ref.read(inAppNotificationControllerProvider).showErrorToast(t.pages.proxies.switchFailed);
       return false;
     }).run();
+  }
+
+  /// The answering config with the lowest ping in the same group as the picked one; null when the pick
+  /// is a group itself, is in no group, or nothing in its group answers.
+  String? _fastestInPickGroup() {
+    final list = ref.read(mainOutboundsNotifierProvider).valueOrNull;
+    final main = list == null || list.items.isEmpty ? null : list.items.first;
+    final picked = main == null || main.items.isEmpty ? null : main.items.first;
+    if (list == null || picked == null || picked.isGroup) return null;
+    final group = kaserGroupOf(picked.tag, picked.name);
+    if (group == null) return null;
+    final lowest = list.items.where((g) => g.tag == lowestGroupTag).firstOrNull;
+    final members = [
+      for (final item in lowest?.items ?? const <OutboundInfo>[])
+        if (!item.isGroup &&
+            ConnectionConst.isValidDelay(item.urlTestDelay) &&
+            kaserGroupOf(item.tag, item.name) == group)
+          item,
+    ];
+    if (members.isEmpty) return null;
+    members.sort((a, b) => a.urlTestDelay.compareTo(b.urlTestDelay));
+    return members.first.tag;
   }
 }
 
