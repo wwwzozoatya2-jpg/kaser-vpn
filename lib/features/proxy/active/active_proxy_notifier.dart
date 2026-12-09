@@ -254,20 +254,26 @@ class ActiveProxyNotifier extends _$ActiveProxyNotifier with AppLogger {
     final main = list == null || list.items.isEmpty ? null : list.items.first;
     final picked = main == null || main.items.isEmpty ? null : main.items.first;
     if (list == null || picked == null || picked.isGroup) return null;
-    final group = kaserGroupOf(picked.tag, picked.name);
+    final group = _groupOf(picked);
     if (group == null) return null;
     final lowest = list.items.where((g) => g.tag == lowestGroupTag).firstOrNull;
     final members = [
       for (final item in lowest?.items ?? const <OutboundInfo>[])
         if (!item.isGroup &&
             ConnectionConst.isValidDelay(item.urlTestDelay) &&
-            kaserGroupOf(item.tag, item.name) == group)
+            _groupOf(item) == group)
           item,
     ];
     if (members.isEmpty) return null;
     members.sort((a, b) => a.urlTestDelay.compareTo(b.urlTestDelay));
     return members.first.tag;
   }
+
+  /// The group an outbound sits in. The panel names a config by what the list shows and the core
+  /// sends that as tagDisplay; the tag is the fallback for a config the panel does not name, and for
+  /// the groups made on the phone, which hold tags.
+  String? _groupOf(OutboundInfo outbound) =>
+      kaserGroupOf(outbound.tag, outbound.tagDisplay) ?? kaserGroupOf(outbound.tag, outbound.name);
 }
 
 /// What the home proxy card shows; null until the core has sent a message.
