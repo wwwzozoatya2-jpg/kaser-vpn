@@ -546,6 +546,57 @@ class HiddifyCoreService with InfraLogger {
     });
   }
 
+  /// Tests [tags] of [config] with the core's own url test while the service is not running: a
+  /// throwaway instance on the foreground core, the same engine that connects, with no tunnel and no
+  /// inbound, stopped as soon as the test ends. Every tag it answers for was proven end to end, so
+  /// reality, vision, ws and grpc are tested the way the connection tests them. Empty when the core
+  /// could not be asked, or another instance already runs: the caller keeps its own numbers then.
+  Future<Map<String, int>> urlTestWithoutService(String config, List<String> tags) async {
+    if (tags.isEmpty) return const {};
+    final client = core.fgClient;
+    final delays = <String, int>{};
+    StreamSubscription<OutboundGroupList>? stream;
+    var started = false;
+    try {
+      stream = client.outboundsInfo(Empty()).listen((list) {
+        for (final group in list.items) {
+          for (final item in group.items) {
+            final delay = item.urlTestDelay;
+            if (delay > 0 && delay < 65000) delays[item.tag] = delay;
+          }
+        }
+      });
+      final res = await client
+          .start(StartRequest(configContent: config, configName: 'kaser-test', enableRawConfig: true))
+          .timeout(const Duration(seconds: 20));
+      // another instance already runs: leave it alone and let the caller use its own numbers
+      if (res.messageType == MessageType.ALREADY_STARTED || res.messageType == MessageType.INSTANCE_NOT_STOPPED) {
+        loggy.info("core is busy, no test without a connection");
+        return const {};
+      }
+      started = true;
+      await client.urlTest(UrlTestRequest(tags: tags)).timeout(const Duration(seconds: 10));
+      final deadline = DateTime.now().add(const Duration(seconds: 12));
+      while (DateTime.now().isBefore(deadline) && tags.any((t) => !delays.containsKey(t))) {
+        await Future.delayed(const Duration(milliseconds: 250));
+      }
+      loggy.info("tested ${delays.length} of ${tags.length} configs on the core itself");
+      return {...delays};
+    } catch (e) {
+      loggy.warning("test without a connection failed: $e");
+      return const {};
+    } finally {
+      await stream?.cancel();
+      if (started) {
+        try {
+          await client.stop(Empty()).timeout(const Duration(seconds: 5));
+        } catch (e) {
+          loggy.warning("could not stop the test instance: $e");
+        }
+      }
+    }
+  }
+
   /// Starts a deep search on [tag], a proxy whose search for a way through (WARP endpoint
   /// scanner, Psiphon CDN edge scanner) found nothing in its time (deepSearchAvailable): it
   /// searches on with no time limit and more workers, possibly for hours.
