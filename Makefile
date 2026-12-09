@@ -61,7 +61,6 @@ ifeq ($(CHANNEL),prod)
 else
 	CORE_URL=https://github.com/hiddify/hiddify-core/releases/download/draft
 endif
-endif
 
 ifeq ($(CHANNEL),prod)
 	TARGET=lib/main_prod.dart
