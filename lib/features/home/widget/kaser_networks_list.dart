@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:dartx/dartx.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -29,11 +31,34 @@ class KaserNetworkItem {
     required this.countries,
     this.host,
     this.port,
+    this.password,
+    this.uuid,
+    this.flow,
+    this.tls = false,
+    this.reality = false,
+    this.sni,
+    this.alpn = const [],
+    this.transport = 'tcp',
   });
 
   /// Where the server listens, when the config says (used to test it without connecting).
   final String? host;
   final int? port;
+
+  /// What the probe needs to speak the config's own protocol: the trojan password and the vless uuid,
+  /// and the flow, which frames the reply in a way a plain client cannot read.
+  final String? password;
+  final String? uuid;
+  final String? flow;
+
+  /// TLS on the way in, and reality, which answers only a browser's own handshake.
+  final bool tls;
+  final bool reality;
+  final String? sni;
+  final List<String> alpn;
+
+  /// The transport under the protocol: tcp, ws, grpc, ...
+  final String transport;
 
   /// The tag exactly as the core knows it. Selection and pings key on this —
   /// never on the display name, which strips the app's §-annotations.
@@ -61,7 +86,20 @@ List<String> _countriesOf(String name) => [for (final m in _flagPattern.allMatch
 /// names it does not show elsewhere. A subscription that never became a
 /// config is just one link per line: the name is the `#fragment`.
 List<KaserNetworkItem> parseKaserNetworkItems(String raw) {
-  KaserNetworkItem make(String tag, String type, {String? host, int? port}) {
+  KaserNetworkItem make(
+    String tag,
+    String type, {
+    String? host,
+    int? port,
+    String? password,
+    String? uuid,
+    String? flow,
+    bool tls = false,
+    bool reality = false,
+    String? sni,
+    List<String> alpn = const [],
+    String transport = 'tcp',
+  }) {
     final display = tag.replaceFirst(RegExp(r'§[^]*'), '').trimRight();
     return KaserNetworkItem(
       tag: tag,
@@ -70,6 +108,14 @@ List<KaserNetworkItem> parseKaserNetworkItems(String raw) {
       countries: _countriesOf(display),
       host: host,
       port: port,
+      password: password,
+      uuid: uuid,
+      flow: flow,
+      tls: tls,
+      reality: reality,
+      sni: sni,
+      alpn: alpn,
+      transport: transport,
     );
   }
 
@@ -88,6 +134,16 @@ List<KaserNetworkItem> parseKaserNetworkItems(String raw) {
                   type,
                   host: o['server'] is String ? o['server'] as String : null,
                   port: int.tryParse('${o['server_port'] ?? ''}'),
+                  password: o['password'] is String ? o['password'] as String : null,
+                  uuid: o['uuid'] is String ? o['uuid'] as String : null,
+                  flow: o['flow'] is String ? o['flow'] as String : null,
+                  tls: o['tls'] is Map && o['tls']['enabled'] == true,
+                  reality: o['tls'] is Map && o['tls']['reality'] is Map && o['tls']['reality']['enabled'] == true,
+                  sni: o['tls'] is Map && o['tls']['server_name'] is String ? o['tls']['server_name'] as String : null,
+                  alpn: o['tls'] is Map && o['tls']['alpn'] is List ? [for (final a in o['tls']['alpn']) '$a'] : const [],
+                  transport: o['transport'] is Map && o['transport']['type'] is String
+                      ? o['transport']['type'] as String
+                      : 'tcp',
                 ),
         ];
       }
@@ -98,8 +154,46 @@ List<KaserNetworkItem> parseKaserNetworkItems(String raw) {
   return [
     for (final line in trimmed.split('\n'))
       if (line.trim() case final l when l.contains('://'))
-        make(_linkName(l), l.split('://').first.toLowerCase(), host: _linkHost(l), port: _linkPort(l)),
+        if (Uri.tryParse(l) case final uri?)
+          make(
+            _linkName(l),
+            l.split('://').first.toLowerCase(),
+            host: _linkHost(l),
+            port: _linkPort(l),
+            password: _decoded(uri.userInfo),
+            uuid: _decoded(uri.userInfo),
+            flow: uri.queryParameters['flow'],
+            tls: _linkTls(l, uri),
+            reality: (uri.queryParameters['security'] ?? '').toLowerCase() == 'reality',
+            sni: uri.queryParameters['sni'] ??
+                uri.queryParameters['host'] ??
+                (uri.host.isEmpty ? null : uri.host),
+            alpn: [
+              for (final a in (uri.queryParameters['alpn'] ?? '').split(','))
+                if (a.trim().isNotEmpty) a.trim(),
+            ],
+            transport: (uri.queryParameters['type'] ?? 'tcp').toLowerCase(),
+          ),
   ];
+}
+
+/// A link's user info as the config means it: trojan's password, vless's uuid.
+String? _decoded(String value) {
+  if (value.isEmpty) return null;
+  try {
+    return Uri.decodeComponent(value);
+  } catch (_) {
+    return value;
+  }
+}
+
+/// Whether a link's traffic goes in over TLS. Trojan is always TLS unless it says otherwise.
+bool _linkTls(String link, Uri uri) {
+  final security = (uri.queryParameters['security'] ?? '').toLowerCase();
+  if (security == 'none' || security == '') {
+    return link.toLowerCase().startsWith('trojan://');
+  }
+  return security == 'tls' || security == 'reality' || security == 'xtls';
 }
 
 String? _linkHost(String link) {
@@ -112,19 +206,49 @@ int? _linkPort(String link) {
   return uri == null || uri.host.isEmpty || !uri.hasPort ? null : uri.port;
 }
 
-/// What the home list shows as a server's ping: the service's own url test while connected,
-/// else a quick TCP connection to the server, so the list is useful before any connect.
+/// What the home list shows as a server's ping: the service's own url test while connected, else a
+/// real request through the config, else a quick TCP connection to the server, so the list is useful
+/// before any connect.
 final kaserProbes = ValueNotifier<Map<String, int>>(const {});
+
+/// The tags whose number came from traffic that really went through the config: the service's own
+/// test while connected, or the probe's handshake and request. The rest only reached the server.
+final kaserThrough = ValueNotifier<Set<String>>(const {});
 
 /// Protocols that do not run over TCP: a TCP connection says nothing about them.
 const _udpTypes = {'hysteria', 'hysteria2', 'tuic', 'wireguard'};
+
+/// Where the probe sends its request through a config: the far side answers 204 with no body, which a
+/// server falling back to its own web page does not.
+const _probeTargets = ['cp.cloudflare.com', 'www.gstatic.com'];
+const _probePath = '/generate_204';
+
+/// "HTTP/1." — where an answer starts, also when a protocol puts its own few bytes in front of it.
+const _httpPrefix = [0x48, 0x54, 0x54, 0x50, 0x2f, 0x31, 0x2e];
+
+/// What one test of a config found.
+class KaserProbeResult {
+  const KaserProbeResult(this.delay, {required this.through});
+
+  /// The round trip in ms, or 0 when there was nothing to test.
+  final int delay;
+
+  /// The request went through the config and the far side answered.
+  final bool through;
+}
 
 abstract class KaserProbe {
   static bool _busy = false;
   static DateTime _last = DateTime.fromMillisecondsSinceEpoch(0);
 
-  /// Tests the servers, at most once every [minGap]: through [liveTest] while the service runs,
-  /// else by connecting to each server a few at a time. A failure never reaches the service.
+  /// How long one run may take before the rest waits for the next one.
+  static const _budget = Duration(seconds: 45);
+
+  /// How many configs are tested at once.
+  static const _workers = 6;
+
+  /// Tests the configs, at most once every [minGap]: a real request through each one, and through
+  /// [liveTest] while the service runs. A failure never reaches the service.
   static Future<void> run(
     List<KaserNetworkItem> items, {
     Future<void> Function()? liveTest,
@@ -135,34 +259,48 @@ abstract class KaserProbe {
     _last = DateTime.now();
     try {
       if (liveTest != null) return await liveTest();
-      final targets = <String, List<String>>{};
-      for (final i in items) {
-        final host = i.host;
-        final port = i.port;
-        if (host == null || port == null || _udpTypes.contains(i.type)) continue;
-        targets.putIfAbsent('$host|$port', () => []).add(i.tag);
-      }
-      final keys = targets.keys.toList();
-      final out = {...kaserProbes.value};
+      final delays = {...kaserProbes.value};
+      final through = {...kaserThrough.value};
+      final queue = [...items];
+      final deadline = DateTime.now().add(_budget);
       var next = 0;
       Future<void> worker() async {
-        while (next < keys.length) {
-          final key = keys[next++];
-          final parts = key.split('|');
-          final delay = await _tcp(parts[0], int.parse(parts[1]));
-          for (final tag in targets[key]!) {
-            out[tag] = delay;
+        while (next < queue.length) {
+          if (DateTime.now().isAfter(deadline)) return;
+          final item = queue[next++];
+          final result = await _probe(item);
+          if (result.delay > 0) delays[item.tag] = result.delay;
+          if (result.through) {
+            through.add(item.tag);
+          } else {
+            through.remove(item.tag);
           }
         }
       }
 
-      await Future.wait([for (var w = 0; w < 6; w++) worker()]);
-      kaserProbes.value = out;
+      await Future.wait([for (var w = 0; w < _workers; w++) worker()]);
+      kaserProbes.value = delays;
+      kaserThrough.value = through;
     } catch (_) {
       // a test that fails leaves the last results as they were
     } finally {
       _busy = false;
     }
+  }
+
+  /// One config: the server answers, then the handshake and a request through it.
+  static Future<KaserProbeResult> _probe(KaserNetworkItem item) async {
+    final host = item.host;
+    final port = item.port;
+    if (host == null || port == null || _udpTypes.contains(item.type)) {
+      return const KaserProbeResult(0, through: false);
+    }
+    final reachable = await _tcp(host, port);
+    if (!ConnectionConst.isValidDelay(reachable)) return KaserProbeResult(reachable, through: false);
+    final real = await _through(item);
+    // nothing this build can speak, or no answer either way: the reachability number stands
+    if (real == null) return KaserProbeResult(reachable, through: false);
+    return real.through ? real : const KaserProbeResult(ConnectionConst.maxDelay, through: false);
   }
 
   static Future<int> _tcp(String host, int port) async {
@@ -178,9 +316,151 @@ abstract class KaserProbe {
       return ConnectionConst.maxDelay;
     }
   }
+
+  /// The proxy handshake and one request through the config, for what this can speak: trojan and
+  /// vless over TCP with plain TLS. Null when the config needs something else, or when the answer
+  /// could not be trusted either way.
+  static Future<KaserProbeResult?> _through(KaserNetworkItem item) async {
+    final secret = switch (item.type) {
+      'trojan' => item.password,
+      'vless' => item.uuid,
+      _ => null,
+    };
+    final host = item.host;
+    final port = item.port;
+    if (secret == null || secret.isEmpty || host == null || port == null) return null;
+    // reality answers only a browser's own handshake, and vision frames the reply: a plain client
+    // gets neither right, and a wrong answer is worse than none
+    if (!item.tls || item.reality || item.transport != 'tcp') return null;
+    if (item.flow != null && item.flow!.isNotEmpty) return null;
+    final uuid = item.type == 'vless' ? _uuidBytes(secret) : null;
+    if (item.type == 'vless' && uuid == null) return null;
+
+    for (final target in _probeTargets) {
+      Socket? socket;
+      SecureSocket? tls;
+      try {
+        socket = await Socket.connect(host, port, timeout: const Duration(seconds: 5));
+        tls = await SecureSocket.secure(
+          socket,
+          host: item.sni ?? host,
+          onBadCertificate: (_) => true,
+          supportedProtocols: item.alpn.isEmpty ? null : item.alpn,
+        ).timeout(const Duration(seconds: 8));
+        final watch = Stopwatch()..start();
+        tls.add(item.type == 'trojan' ? _trojanHead(secret, target) : _vlessHead(uuid!, target));
+        tls.add(utf8.encode('GET $_probePath HTTP/1.1\r\nHost: $target\r\nConnection: close\r\n\r\n'));
+        await tls.flush();
+        final status = await _awaitStatus(tls);
+        watch.stop();
+        if (status == 204) {
+          return KaserProbeResult(
+            watch.elapsedMilliseconds.clamp(1, ConnectionConst.maxDelay - 1).toInt(),
+            through: true,
+          );
+        }
+      } catch (_) {
+        // a server that will not take the handshake answers below, if at all
+      } finally {
+        try {
+          tls?.destroy();
+        } catch (_) {}
+        try {
+          socket?.destroy();
+        } catch (_) {}
+      }
+    }
+    return const KaserProbeResult(0, through: false);
+  }
+
+  /// A trojan request for [target]: the password's hash, then CONNECT to port 80.
+  static List<int> _trojanHead(String password, String target) {
+    final hash = sha224.convert(utf8.encode(password)).toString();
+    return [
+      ...utf8.encode('$hash\r\n'),
+      0x01, // connect
+      0x03, // a domain name
+      target.length,
+      ...utf8.encode(target),
+      0x00, 0x50, // port 80
+      0x0d, 0x0a,
+    ];
+  }
+
+  /// A vless request for [target]: the uuid, then CONNECT to port 80.
+  static List<int> _vlessHead(List<int> uuid, String target) => [
+    0x00, // version
+    ...uuid,
+    0x00, // no addons
+    0x01, // connect
+    0x00, 0x50, // port 80
+    0x02, // a domain name
+    target.length,
+    ...utf8.encode(target),
+  ];
+
+  static List<int>? _uuidBytes(String uuid) {
+    final hex = uuid.replaceAll('-', '');
+    if (hex.length != 32) return null;
+    final out = <int>[];
+    for (var i = 0; i < 32; i += 2) {
+      final byte = int.tryParse(hex.substring(i, i + 2), radix: 16);
+      if (byte == null) return null;
+      out.add(byte);
+    }
+    return out;
+  }
+
+  /// The status of the first answer, or null when nothing came back in time.
+  static Future<int?> _awaitStatus(Socket socket) {
+    final buffer = BytesBuilder();
+    final done = Completer<int?>();
+    late final StreamSubscription<Uint8List> sub;
+    final timer = Timer(const Duration(seconds: 6), () {
+      if (!done.isCompleted) done.complete(null);
+    });
+    void finish(int? status) {
+      if (done.isCompleted) return;
+      done.complete(status);
+    }
+
+    sub = socket.listen(
+      (chunk) {
+        buffer.add(chunk);
+        final bytes = buffer.toBytes();
+        final at = _indexOf(bytes, _httpPrefix);
+        if (at != null) {
+          final end = bytes.length < at + 16 ? bytes.length : at + 16;
+          final head = String.fromCharCodes(bytes.sublist(at, end));
+          final match = RegExp(r'^HTTP/1\.[01] (\d{3})').firstMatch(head);
+          finish(match == null ? null : int.tryParse(match.group(1)!));
+        } else if (bytes.length > 4096) {
+          finish(null);
+        }
+      },
+      onError: (_) => finish(null),
+      onDone: () => finish(null),
+      cancelOnError: true,
+    );
+    return done.future.whenComplete(() async {
+      timer.cancel();
+      await sub.cancel();
+    });
+  }
+
+  static int? _indexOf(List<int> bytes, List<int> pattern) {
+    outer:
+    for (var i = 0; i + pattern.length <= bytes.length; i++) {
+      for (var j = 0; j < pattern.length; j++) {
+        if (bytes[i + j] != pattern[j]) continue outer;
+      }
+      return i;
+    }
+    return null;
+  }
 }
 
-/// The live service's ping where it measured one, else the last connection test.
+/// The live service's ping where it measured one, else the last probe's number.
 Map<String, int> kaserDelays(Map<String, int> probes, dynamic liveGroup) {
   final out = {...probes};
   if (liveGroup != null) {
@@ -192,16 +472,37 @@ Map<String, int> kaserDelays(Map<String, int> probes, dynamic liveGroup) {
   return out;
 }
 
-int _rank(int? delay) => delay == null || delay == 0 ? 1 : (ConnectionConst.isValidDelay(delay) ? 0 : 2);
+/// The tags whose number came from real traffic: the probe's, and the service's own while connected.
+Set<String> kaserThroughTags(dynamic liveGroup) {
+  final out = {...kaserThrough.value};
+  if (liveGroup != null) {
+    for (final item in liveGroup.items) {
+      final int delay = item.urlTestDelay;
+      if (ConnectionConst.isValidDelay(delay)) out.add(item.tag as String);
+    }
+  }
+  return out;
+}
 
-/// Answering servers first, the lowest ping first, then the untested, then the ones that did not answer.
-List<KaserNetworkItem> kaserSortedByDelay(List<KaserNetworkItem> items, Map<String, int> delayOf) {
+int _rank(int? delay, bool through) {
+  if (delay == null || delay == 0) return 2; // not tested yet
+  if (!ConnectionConst.isValidDelay(delay)) return 3; // did not answer
+  return through ? 0 : 1; // through the config, or only reachable
+}
+
+/// Answering configs first, the ones proven through the config ahead of the ones only reachable, the
+/// lowest ping first, then the untested, then the ones that did not answer.
+List<KaserNetworkItem> kaserSortedByDelay(
+  List<KaserNetworkItem> items,
+  Map<String, int> delayOf, {
+  Set<String> through = const {},
+}) {
   final index = {for (var i = 0; i < items.length; i++) items[i].tag: i};
   return [...items]..sort((a, b) {
-    final ra = _rank(delayOf[a.tag]);
-    final rb = _rank(delayOf[b.tag]);
+    final ra = _rank(delayOf[a.tag], through.contains(a.tag));
+    final rb = _rank(delayOf[b.tag], through.contains(b.tag));
     if (ra != rb) return ra.compareTo(rb);
-    if (ra == 0) {
+    if (ra <= 1) {
       final byDelay = delayOf[a.tag]!.compareTo(delayOf[b.tag]!);
       if (byDelay != 0) return byDelay;
     }
@@ -209,10 +510,14 @@ List<KaserNetworkItem> kaserSortedByDelay(List<KaserNetworkItem> items, Map<Stri
   });
 }
 
-/// The answering server with the lowest ping, if any answered.
-KaserNetworkItem? kaserFastest(List<KaserNetworkItem> items, Map<String, int> delayOf) {
-  final sorted = kaserSortedByDelay(items, delayOf);
-  return sorted.isNotEmpty && _rank(delayOf[sorted.first.tag]) == 0 ? sorted.first : null;
+/// The fastest config the probe got through, else the fastest that answered at all.
+KaserNetworkItem? kaserFastest(
+  List<KaserNetworkItem> items,
+  Map<String, int> delayOf, {
+  Set<String> through = const {},
+}) {
+  final sorted = kaserSortedByDelay(items, delayOf, through: through);
+  return sorted.isNotEmpty && ConnectionConst.isValidDelay(delayOf[sorted.first.tag] ?? 0) ? sorted.first : null;
 }
 
 String _linkName(String link) {
@@ -320,6 +625,7 @@ class KaserNetworksList extends HookConsumerWidget with InfraLogger {
 
     final selectedTag = liveGroup?.selected ?? picked.value;
     final delayOf = kaserDelays(probes, liveGroup);
+    final throughOf = kaserThroughTags(liveGroup);
     final selected = items.where((i) => i.tag == selectedTag).firstOrNull;
 
     Future<void> select(KaserNetworkItem item) async {
@@ -372,7 +678,7 @@ class KaserNetworksList extends HookConsumerWidget with InfraLogger {
                         Text(
                           selected == null
                               ? '${items.length} شبكة'
-                              : _subtitle(selected, delayOf[selected.tag]),
+                              : _subtitle(selected, delayOf[selected.tag], through: throughOf.contains(selected.tag)),
                           style: theme.textTheme.labelSmall?.copyWith(
                             color: selected != null && ConnectionConst.isValidDelay(delayOf[selected.tag] ?? 0)
                                 ? Colors.lightGreen
@@ -392,11 +698,14 @@ class KaserNetworksList extends HookConsumerWidget with InfraLogger {
     );
   }
 
-  /// `🇺🇸 vless · 84ms` — flags, protocol, and the ping once measured.
-  static String _subtitle(KaserNetworkItem item, int? delay) {
+  /// `🇺🇸 vless · 84ms` — flags, protocol, and the ping once measured. A number that only reached the
+  /// server is marked with `~`, so it never reads as one that went through the config.
+  static String _subtitle(KaserNetworkItem item, int? delay, {bool through = false}) {
     final flags = item.countries.isEmpty ? '' : '${item.countries.join(' ')} ';
     if (delay != null && delay > 0) {
-      return ConnectionConst.isValidDelay(delay) ? '$flags${item.type} · ${delay}ms' : '$flags${item.type} · لا يستجيب';
+      if (!ConnectionConst.isValidDelay(delay)) return '$flags${item.type} · لا يستجيب';
+      final mark = through ? '' : '~';
+      return '$flags${item.type} · $mark$delay ms';
     }
     return '$flags${item.type}';
   }
@@ -433,8 +742,11 @@ class KaserNetworkSheet extends HookConsumerWidget {
       return null;
     }, [prefs != null]);
     final probes = useValueListenable(kaserProbes);
-    final delayOf = kaserDelays(probes, ref.watch(proxiesOverviewNotifierProvider).value);
-    final fastest = kaserFastest(items, delayOf);
+    useValueListenable(kaserThrough);
+    final liveGroup = ref.watch(proxiesOverviewNotifierProvider).value;
+    final delayOf = kaserDelays(probes, liveGroup);
+    final throughOf = kaserThroughTags(liveGroup);
+    final fastest = kaserFastest(items, delayOf, through: throughOf);
     useEffect(() {
       onOpen?.call();
       return null;
@@ -446,7 +758,7 @@ class KaserNetworkSheet extends HookConsumerWidget {
     final tabs = ['الكل', for (final g in kaserGroupNames(groups, panelGroups)) '$kaserGroupPrefix$g', ...countries];
 
     final filtered = [
-      for (final item in kaserSortedByDelay(items, delayOf))
+      for (final item in kaserSortedByDelay(items, delayOf, through: throughOf))
         if (query.value.isEmpty || item.display.toLowerCase().contains(query.value.toLowerCase()))
           if (tab.value == 'الكل' ||
               kaserTabHasTag(groups, tab.value, item.tag, display: item.display) ||
@@ -501,6 +813,13 @@ class KaserNetworkSheet extends HookConsumerWidget {
               ],
             ),
           ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+            child: Text(
+              'الرقم من غير ~ اتقاس بطلب حقيقي جوه الاتصال. اللي جنبه ~ معناه السيرفر رد بس.',
+              style: theme.textTheme.labelSmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+            ),
+          ),
           const Divider(height: 8),
           Expanded(
             child: ListView.separated(
@@ -539,7 +858,7 @@ class KaserNetworkSheet extends HookConsumerWidget {
                               ),
                               const Gap(2),
                               Text(
-                                KaserNetworksList._subtitle(item, delay),
+                                KaserNetworksList._subtitle(item, delay, through: throughOf.contains(item.tag)),
                                 style: theme.textTheme.labelSmall?.copyWith(
                                   color: delay != null && ConnectionConst.isValidDelay(delay)
                                       ? Colors.lightGreen

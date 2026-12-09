@@ -35,6 +35,18 @@ Future<void> kaserPanelGroupsStore(Object? raw) async {
 List<String> kaserGroupNames(Map<String, List<String>> local, Map<String, String> panel) =>
     {...panel.values, ...local.keys}.toList();
 
+/// The group [tag] sits in: the panel's name for it, else a group made on the phone; null when it is
+/// in none. [display] is the name the config shows, which is what the panel's groups key on.
+String? kaserGroupOf(String tag, String? display) {
+  final panel = kaserPanelGroups.value;
+  final fromPanel = panel[display ?? tag] ?? panel[tag];
+  if (fromPanel != null && fromPanel.isNotEmpty) return fromPanel;
+  for (final e in kaserGroups.value.entries) {
+    if (e.value.contains(tag)) return e.key;
+  }
+  return null;
+}
+
 void kaserGroupsLoad(SharedPreferences? prefs) {
   if (_groupsLoaded || prefs == null) return;
   _groupsLoaded = true;
