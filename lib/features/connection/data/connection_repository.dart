@@ -11,6 +11,7 @@ import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
 import 'package:hiddify/core/router/dialog/widgets/admin_bg_service_dialogs.dart';
 import 'package:hiddify/core/utils/exception_handler.dart';
 import 'package:hiddify/features/connection/model/connection_failure.dart';
+import 'package:hiddify/features/connection/data/windows_router_mode.dart';
 import 'package:hiddify/features/connection/model/connection_status.dart';
 import 'package:hiddify/features/profile/data/profile_data_providers.dart';
 import 'package:hiddify/features/profile/data/profile_path_resolver.dart';
@@ -128,7 +129,7 @@ class ConnectionRepositoryImpl with ExceptionHandler, InfraLogger implements Con
                 profilePathResolver.file(activeProfile.id).path,
                 activeProfile.name,
                 disableMemoryLimit,
-              ),
+              ).flatMap((_) => _startRouterMode()),
             ),
       );
 
@@ -306,8 +307,35 @@ class ConnectionRepositoryImpl with ExceptionHandler, InfraLogger implements Con
     );
   }
 
+  /// Router mode is this app's own work on top of the tunnel: the core only makes the TUN on
+  /// Windows, and Windows carries the devices' traffic into it.
+  bool get _routerModeWanted =>
+      PlatformUtils.isWindows && ref.read(ConfigOptions.serviceMode) == ServiceMode.router;
+
+  /// Turns router mode on once the tunnel is up. A machine that cannot carry the other devices (no
+  /// second adapter, the administrator prompt refused, sharing that does not take) is a failed
+  /// connect, not a VPN that quietly leaves them with no internet.
+  TaskEither<ConnectionFailure, Unit> _startRouterMode() => TaskEither.tryCatch(() async {
+    if (!_routerModeWanted) return unit;
+    try {
+      await WindowsRouterMode.enable();
+    } catch (error) {
+      loggy.warning('router mode failed, stopping the tunnel: $error');
+      await WindowsRouterMode.disable();
+      await singbox.stop().run();
+      rethrow;
+    }
+    loggy.info('router mode is on');
+    return unit;
+  }, (err, st) => err is ConnectionFailure ? err : ConnectionFailure.unexpected(err, st));
+
   @override
-  TaskEither<ConnectionFailure, Unit> disconnect() => singbox.stop().mapLeft(UnexpectedConnectionFailure.new);
+  TaskEither<ConnectionFailure, Unit> disconnect() => TaskEither.tryCatch(() async {
+    if (PlatformUtils.isWindows) await WindowsRouterMode.disable();
+    return unit;
+  }, (err, st) => ConnectionFailure.unexpected(err, st)).flatMap(
+    (_) => singbox.stop().mapLeft(UnexpectedConnectionFailure.new),
+  );
 
   static String _serviceMode(SingboxConfigOption options) =>
       options.routerMode ? 'router' : (options.enableTun ? 'vpn' : (options.setSystemProxy ? 'system-proxy' : 'proxy'));
