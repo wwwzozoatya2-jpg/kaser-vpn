@@ -598,6 +598,8 @@ class KaserNetworksList extends HookConsumerWidget with InfraLogger {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final profileId = ref.watch(activeProfileProvider.select((p) => p.value?.id));
+    // A subscription refresh rewrites the config under the same id: re-read it when it lands.
+    final profileStamp = ref.watch(activeProfileProvider.select((p) => p.value?.lastUpdate.millisecondsSinceEpoch));
     final liveGroup = ref.watch(proxiesOverviewNotifierProvider).value;
 
     final prefs = ref.watch(sharedPreferencesProvider).value;
@@ -625,7 +627,7 @@ class KaserNetworksList extends HookConsumerWidget with InfraLogger {
             (raw) => (raw: raw, items: parseKaserNetworkItems(raw)),
           );
         },
-        [profileId],
+        [profileId, profileStamp],
       ),
     );
 
