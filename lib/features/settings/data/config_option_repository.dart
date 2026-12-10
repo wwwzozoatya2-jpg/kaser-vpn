@@ -653,7 +653,9 @@ abstract class ConfigOptions {
       enableClashApi: ref.watch(enableClashApi),
       clashApiPort: ref.watch(clashApiPort),
       enableTun: mode == ServiceMode.tun || mode == ServiceMode.router,
-      routerMode: mode == ServiceMode.router,
+      // Windows has no nftables auto-redirect: there the app turns router mode on after the
+      // tunnel is up, so the core is asked for a plain TUN
+      routerMode: mode == ServiceMode.router && !PlatformUtils.isWindows,
       // enableTunService: mode == false, //ServiceMode.tunService,
       setSystemProxy: mode == ServiceMode.systemProxy,
       // bypassLan: ref.watch(bypassLan),
