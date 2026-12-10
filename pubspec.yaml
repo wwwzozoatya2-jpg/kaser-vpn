@@ -181,6 +181,7 @@ flutter:
     - assets/images/disconnect_norouz.PNG
     - assets/images/world_map.png
     - assets/images/source/ic_launcher_border.png
+    - assets/router_mode.ps1
 
   fonts:
     - family: Shabnam
