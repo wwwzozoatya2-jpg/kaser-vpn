@@ -67,6 +67,9 @@ class SystemTrayNotifier extends _$SystemTrayNotifier with TrayListener, AppLogg
 
     final t = await ref.watch(translationsProvider.future);
     final serviceMode = ref.watch(ConfigOptions.serviceMode);
+    // the tray menu carries the same LAN sharing switch as Settings, so it has to redraw when
+    // it is flipped from either place
+    final lanSharing = ref.watch(ConfigOptions.allowConnectionFromLan);
 
     final icon = (
       _trayIconPath(connection, badge: badge),
@@ -99,7 +102,7 @@ class SystemTrayNotifier extends _$SystemTrayNotifier with TrayListener, AppLogg
         }
       }
     }
-    final menu = _trayMenu(connection, serviceMode, t);
+    final menu = _trayMenu(connection, serviceMode, lanSharing, t);
     // what the menu says, which is all that tells two menus apart
     final menuText = _menuText(menu);
     if (menuText != _shownMenu) {
@@ -121,7 +124,7 @@ class SystemTrayNotifier extends _$SystemTrayNotifier with TrayListener, AppLogg
       })
       .join(';');
 
-  Menu _trayMenu(ConnectionStatus connection, ServiceMode serviceMode, Translations t) => Menu(
+  Menu _trayMenu(ConnectionStatus connection, ServiceMode serviceMode, bool lanSharing, Translations t) => Menu(
     items: [
       if (PlatformUtils.isLinux) ...[MenuItem(key: 'dashboard', label: t.common.dashboard), MenuItem.separator()],
       MenuItem(
@@ -145,6 +148,12 @@ class SystemTrayNotifier extends _$SystemTrayNotifier with TrayListener, AppLogg
             ),
           ],
         ),
+      ),
+      MenuItem.separator(),
+      MenuItem.checkbox(
+        checked: lanSharing,
+        key: 'lanSharing',
+        label: t.pages.settings.inbound.lanSharing,
       ),
       MenuItem.separator(),
       MenuItem(key: 'quit', label: t.common.quit),
@@ -211,6 +220,10 @@ class SystemTrayNotifier extends _$SystemTrayNotifier with TrayListener, AppLogg
       await ref.read(connectionNotifierProvider.notifier).toggleConnection();
     } else if (menuItem.key == 'quit') {
       await ref.read(windowNotifierProvider.notifier).exit();
+    } else if (menuItem.key == 'lanSharing') {
+      final sharing = ref.read(ConfigOptions.allowConnectionFromLan);
+      loggy.debug("sharing on the local network: [${!sharing}]");
+      await ref.read(ConfigOptions.allowConnectionFromLan.notifier).update(!sharing);
     } else {
       final newMode = ServiceMode.values.byName(menuItem.key!);
       loggy.debug("switching service mode: [$newMode]");
