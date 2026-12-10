@@ -332,8 +332,20 @@ windows-zip-release:
 	$(YELLOW)Post-processing Windows portable$(DONE); \
 	cd "$$ZIP_DIR"; \
 	$(BLUE)Extracting and Repacking...$(DONE); \
+	rm -rf Hiddify; \
 	mkdir -p Hiddify; \
-	unzip -q "$$ZIP_FILE" -d Hiddify/; \
+	if command -v unzip > /dev/null 2>&1; then \
+	  unzip -q "$$ZIP_FILE" -d Hiddify/; \
+	elif command -v 7z > /dev/null 2>&1; then \
+	  7z x -y -bso0 -bsp0 "$$ZIP_FILE" -oHiddify; \
+	else \
+	  pwsh -NoProfile -Command "Expand-Archive -LiteralPath '$$ZIP_FILE' -DestinationPath 'Hiddify' -Force"; \
+	fi; \
+	if [ -z "$$(ls -A Hiddify 2>/dev/null)" ]; then \
+	  echo "Nothing was extracted from $$ZIP_FILE: keeping the real archive instead of writing an empty one"; \
+	  rm -rf Hiddify; \
+	  exit 1; \
+	fi; \
 	rm "$$ZIP_FILE"; \
 	if command -v 7z > /dev/null 2>&1; then \
 	  7z a -tzip -bso0 -bsp0 "$$FILE_NAME.zip" Hiddify; \
