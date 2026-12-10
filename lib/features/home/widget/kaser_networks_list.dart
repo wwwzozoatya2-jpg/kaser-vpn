@@ -141,7 +141,7 @@ List<KaserNetworkItem> parseKaserNetworkItems(String raw) {
                   tls: o['tls'] is Map && o['tls']['enabled'] == true,
                   reality: o['tls'] is Map && o['tls']['reality'] is Map && o['tls']['reality']['enabled'] == true,
                   sni: o['tls'] is Map && o['tls']['server_name'] is String ? o['tls']['server_name'] as String : null,
-                  alpn: o['tls'] is Map && o['tls']['alpn'] is List ? [for (final a in o['tls']['alpn']) '$a'] : const [],
+                  alpn: o['tls'] is Map && o['tls']['alpn'] is List ? [for (final a in o['tls']['alpn'] as List) '$a'] : const [],
                   transport: o['transport'] is Map && o['transport']['type'] is String
                       ? o['transport']['type'] as String
                       : 'tcp',
@@ -490,8 +490,8 @@ abstract class KaserProbe {
 Map<String, int> kaserDelays(Map<String, int> probes, dynamic liveGroup) {
   final out = {...probes};
   if (liveGroup != null) {
-    for (final item in liveGroup.items) {
-      final int delay = item.urlTestDelay;
+    for (final item in liveGroup.items as List) {
+      final int delay = item.urlTestDelay as int;
       if (delay > 0) out[item.tag as String] = delay;
     }
   }
@@ -502,8 +502,8 @@ Map<String, int> kaserDelays(Map<String, int> probes, dynamic liveGroup) {
 Set<String> kaserThroughTags(dynamic liveGroup) {
   final out = {...kaserThrough.value};
   if (liveGroup != null) {
-    for (final item in liveGroup.items) {
-      final int delay = item.urlTestDelay;
+    for (final item in liveGroup.items as List) {
+      final int delay = item.urlTestDelay as int;
       if (ConnectionConst.isValidDelay(delay)) out.add(item.tag as String);
     }
   }
