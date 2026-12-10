@@ -24,6 +24,8 @@ class KaserOfflineProxyList extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final profileId = ref.watch(activeProfileProvider.select((p) => p.value?.id));
+    // A subscription refresh rewrites the config under the same id: re-read it when it lands.
+    final profileStamp = ref.watch(activeProfileProvider.select((p) => p.value?.lastUpdate.millisecondsSinceEpoch));
     final prefs = ref.watch(sharedPreferencesProvider).value;
     final picked = useState<String?>(null);
     final loaded = useState(false);
@@ -46,7 +48,7 @@ class KaserOfflineProxyList extends HookConsumerWidget {
         final repo = await ref.read(profileRepositoryProvider.future);
         final result = await repo.getRawConfig(id).run();
         return result.fold((failure) => const <KaserNetworkItem>[], parseKaserNetworkItems);
-      }, [profileId]),
+      }, [profileId, profileStamp]),
     );
     final items = itemsAsync.data ?? const <KaserNetworkItem>[];
     final probes = useValueListenable(kaserProbes);
