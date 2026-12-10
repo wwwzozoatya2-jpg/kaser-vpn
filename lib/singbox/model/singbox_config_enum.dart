@@ -35,7 +35,9 @@ enum ServiceMode {
     if (Platform.isLinux) {
       return values;
     } else if (Platform.isWindows) {
-      return [proxy, systemProxy, tun];
+      // router mode is this app's own work on Windows: the core makes the TUN, and Windows
+      // carries the other devices' traffic into it (see WindowsRouterMode)
+      return [proxy, systemProxy, tun, router];
     } else if (_macAppStore) {
       return [proxy, tun];
     } else if (Platform.isMacOS) {
