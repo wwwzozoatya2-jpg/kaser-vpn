@@ -7,6 +7,7 @@ import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/core/notification/in_app_notification_controller.dart';
 import 'package:hiddify/core/preferences/general_preferences.dart';
+import 'package:hiddify/core/preferences/preferences_provider.dart';
 import 'package:hiddify/core/utils/throttler.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
 import 'package:hiddify/features/home/widget/kaser_config_groups.dart';
@@ -17,6 +18,7 @@ import 'package:hiddify/features/proxy/model/connection_health.dart';
 import 'package:hiddify/features/proxy/model/ip_info_entity.dart';
 import 'package:hiddify/features/proxy/model/proxy_entity.dart';
 import 'package:hiddify/features/proxy/model/proxy_failure.dart';
+import 'package:hiddify/features/proxy/overview/proxies_overview_notifier.dart';
 import 'package:hiddify/features/proxy/widget/upload_speed.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/hiddifycore/generated/v2/hcore/hcore.pb.dart' hide IpInfo;
@@ -239,12 +241,21 @@ class ActiveProxyNotifier extends _$ActiveProxyNotifier with AppLogger {
   Future<void> switchToLowest(String mainGroup) async {
     await ref.read(hapticServiceProvider.notifier).lightImpact();
     final target = _fastestInPickGroup() ?? lowestGroupTag;
-    await ref.read(proxyRepositoryProvider).selectProxy(mainGroup, target).map((_) => true).getOrElse((err) {
-      loggy.warning("error switching to fastest", err);
-      final t = ref.read(translationsProvider).requireValue;
-      ref.read(inAppNotificationControllerProvider).showErrorToast(t.pages.proxies.switchFailed);
-      return false;
-    }).run();
+    final switched = await ref
+        .read(proxyRepositoryProvider)
+        .selectProxy(mainGroup, target)
+        .map((_) => true)
+        .getOrElse((err) {
+          loggy.warning("error switching to fastest", err);
+          final t = ref.read(translationsProvider).requireValue;
+          ref.read(inAppNotificationControllerProvider).showErrorToast(t.pages.proxies.switchFailed);
+          return false;
+        })
+        .run();
+    // the fastest is his newest pick: a reconnect must not bring the old server back
+    if (switched) {
+      await ref.read(sharedPreferencesProvider).value?.setString(kaserPickedTagPrefKey, target);
+    }
   }
 
   /// The answering config with the lowest ping in the same group as the picked one; null when the pick
