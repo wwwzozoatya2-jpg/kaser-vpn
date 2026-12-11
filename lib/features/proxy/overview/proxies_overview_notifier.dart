@@ -22,6 +22,10 @@ import 'package:rxdart/rxdart.dart';
 
 part 'proxies_overview_notifier.g.dart';
 
+/// Where the home selector keeps the server he picked. The core's selector starts over every time it
+/// runs, so a pick that is only held in the running core is lost on the next connection.
+const kaserPickedTagPrefKey = "kaser.home-picked-tag";
+
 enum ProxiesSort {
   unsorted,
   name,
@@ -283,6 +287,7 @@ class ProxiesOverviewNotifier extends _$ProxiesOverviewNotifier with AppLogger {
         })
         .run();
     if (!selected) return;
+    await _rememberPick(outboundTag);
     final row = outbounds.items.indexWhere((e) => e.tag == outboundTag);
     if (row != -1) _pinned = (tag: outboundTag, index: row);
     final newselected = outbounds.items.where((e) => e.tag == outboundTag).firstOrNull;
@@ -291,6 +296,11 @@ class ProxiesOverviewNotifier extends _$ProxiesOverviewNotifier with AppLogger {
       outbounds.selected = newselected.tag;
       state = AsyncValue.data(outbounds);
     }
+  }
+
+  /// Keeps the pick for the next connection, so a reconnect cannot drop the server he chose.
+  Future<void> _rememberPick(String tag) async {
+    await ref.read(sharedPreferencesProvider).value?.setString(kaserPickedTagPrefKey, tag);
   }
 
   /// Tests the upload speed of [tag], a proxy, or each proxy of a group, sending the megabytes the
