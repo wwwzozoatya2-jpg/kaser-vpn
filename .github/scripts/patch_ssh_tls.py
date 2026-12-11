@@ -1,76 +1,89 @@
+"""Give the sing-box SSH outbound a TLS layer, and teach the ssh:// converter to ask for it.
+
+Applied to the core checkout at build time. Every anchor below must match exactly; a miss exits
+non-zero so the build can never proceed with a half-applied patch.
+"""
 import pathlib
+
 
 def patch(path, pairs):
     p = pathlib.Path(path)
     t = p.read_text()
     for old, new in pairs:
         if old not in t:
-            raise SystemExit("pattern not found in %s: %r" % (path, old[:60]))
+            raise SystemExit("pattern not found in %s: %r" % (path, old[:70]))
         t = t.replace(old, new, 1)
     p.write_text(t)
     print("patched", path)
 
-# 1. the outbound options gain the same tls container every other TLS outbound has
+
 patch("hiddify-sing-box/option/ssh.go", [(
-    "type SSHOutboundOptions struct {\n\tDialerOptions\n\tServerOptions\n",
-    "type SSHOutboundOptions struct {\n\tDialerOptions\n\tServerOptions\n"
-    "\t// H: SSH inside TLS, for servers that answer TLS on the port instead of SSH\n"
-    "\tOutboundTLSOptionsContainer\n",
+    """type SSHOutboundOptions struct {
+\tDialerOptions
+\tServerOptions
+""",
+    """type SSHOutboundOptions struct {
+\tDialerOptions
+\tServerOptions
+\t// H: SSH inside TLS, for servers that answer TLS on the port instead of SSH
+\tOutboundTLSOptionsContainer
+""",
 )])
 
-# 2. the outbound dials through TLS when that block is present
 patch("hiddify-sing-box/protocol/ssh/outbound.go", [
-    ('\t"github.com/sagernet/sing/common/logger"\n',
-     '\t"github.com/sagernet/sing/common/logger"\n\t"github.com/sagernet/sing/common/tls"\n'),
-    ("\tuotClient         *uot.Client\n",
-     "\tuotClient         *uot.Client\n"
-     "\ttlsDialer         tls.Dialer //H: set when the server speaks TLS and SSH runs inside it\n"),
-    ("\toutbound.ready.Store(false)\n",
-     "\toutbound.ready.Store(false)\n\n"
-     "\tif options.TLS != nil { //H: SSH inside TLS\n"
-     "\t\ttlsConfig, tlsErr := tls.NewClientWithOptions(tls.ClientOptions{\n"
-     "\t\t\tContext:       ctx,\n"
-     "\t\t\tLogger:        logger,\n"
-     "\t\t\tServerAddress: options.Server,\n"
-     "\t\t\tOptions:       common.PtrValueOrDefault(options.TLS),\n"
-     "\t\t})\n"
-     "\t\tif tlsErr != nil {\n"
-     "\t\t\treturn nil, tlsErr\n"
-     "\t\t}\n"
-     "\t\tif tlsConfig != nil { //H: a present but disabled tls block gives no config\n"
-     "\t\t\toutbound.tlsDialer = tls.NewDialer(outboundDialer, tlsConfig) //H\n"
-     "\t\t}\n"
-     "\t}\n"),
-    ("\tconn, err := s.dialer.DialContext(adapter.ContextForMultiplexSession(ctx), N.NetworkTCP, s.serverAddr)\n",
-     "\tserverDialer := s.dialer\n"
-     "\tif s.tlsDialer != nil { //H: the port answers TLS, so the SSH stream runs inside it\n"
-     "\t\tserverDialer = s.tlsDialer\n"
-     "\t}\n"
-     "\tconn, err := serverDialer.DialContext(adapter.ContextForMultiplexSession(ctx), N.NetworkTCP, s.serverAddr)\n"),
+    (
+        "\t\"context\"\n",
+        "\t\"context\"\n\t\"crypto/tls\"\n",
+    ),
+    (
+        "\tuotClient         *uot.Client\n",
+        "\tuotClient         *uot.Client\n"
+        "\ttlsConfig         *tls.Config //H: set when the server speaks TLS and SSH runs inside it\n",
+    ),
+    (
+        "\toutbound.ready.Store(false)\n",
+        "\toutbound.ready.Store(false)\n\n"
+        "\tif options.TLS != nil && options.TLS.Enabled { //H: SSH inside TLS\n"
+        "\t\toutbound.tlsConfig = &tls.Config{\n"
+        "\t\t\tServerName:         options.TLS.ServerName,\n"
+        "\t\t\tInsecureSkipVerify: options.TLS.Insecure, //H: these servers ship no verifiable chain\n"
+        "\t\t}\n"
+        "\t}\n",
+    ),
+    (
+        "\tconn, err := s.dialer.DialContext(adapter.ContextForMultiplexSession(ctx), N.NetworkTCP, s.serverAddr)\n"
+        "\tif err != nil {\n"
+        "\t\treturn nil, err\n"
+        "\t}\n",
+        "\tconn, err := s.dialer.DialContext(adapter.ContextForMultiplexSession(ctx), N.NetworkTCP, s.serverAddr)\n"
+        "\tif err != nil {\n"
+        "\t\treturn nil, err\n"
+        "\t}\n"
+        "\tif s.tlsConfig != nil { //H: the port answers TLS, so the SSH stream runs inside it\n"
+        "\t\ttlsConn := tls.Client(conn, s.tlsConfig)\n"
+        "\t\tif tlsErr := tlsConn.HandshakeContext(ctx); tlsErr != nil {\n"
+        "\t\t\t_ = conn.Close()\n"
+        "\t\t\treturn nil, E.Cause(tlsErr, \"tls handshake with ssh server\")\n"
+        "\t\t}\n"
+        "\t\tconn = tlsConn\n"
+        "\t}\n",
+    ),
 ])
 
-# 3. the link converter asks for TLS when the server is on a TLS port
-patch("ray2sing/ray2sing/ssh.go", [(
-    """\tresult := T.Outbound{
-\t\tType: "ssh",
-\t\tTag:  u.Name,
-\t\tOptions: &T.SSHOutboundOptions{""",
-    """\topts := &T.SSHOutboundOptions{""",
-), (
-    """\t\t\tUDPOverTCP: &T.UDPOverTCPOptions{
-\t\t\t\tEnabled: true,
-\t\t\t},
-\t\t},
-\t}
-\treturn &result, nil""",
-    """\t\tUDPOverTCP: &T.UDPOverTCPOptions{
-\t\t\tEnabled: true,
-\t\t},
-\t}
-\t// H: a server that answers TLS on its port instead of SSH: run SSH inside TLS
-\tif strings.Contains(sshURL, ":443") || decoded["tls"] == "1" || decoded["security"] == "tls" {
-\t\topts.TLS = &T.OutboundTLSOptions{Enabled: true, Insecure: true}
-\t}
-\tresult := T.Outbound{Type: "ssh", Tag: u.Name, Options: opts}
-\treturn &result, nil""",
-)])
+patch("ray2sing/ray2sing/ssh.go", [
+    (
+        "\tresult := T.Outbound{\n\t\tType: \"ssh\",\n\t\tTag:  u.Name,\n\t\tOptions: &T.SSHOutboundOptions{\n",
+        "\topts := &T.SSHOutboundOptions{\n",
+    ),
+    (
+        "\t\t\tUDPOverTCP: &T.UDPOverTCPOptions{\n\t\t\t\tEnabled: true,\n\t\t\t},\n\t\t},\n\t}\n\treturn &result, nil\n",
+        "\t\tUDPOverTCP: &T.UDPOverTCPOptions{\n\t\t\tEnabled: true,\n\t\t},\n\t}\n"
+        "\t// H: a server that answers TLS on its port instead of SSH: run SSH inside TLS\n"
+        "\tif strings.Contains(sshURL, \":443\") || decoded[\"tls\"] == \"1\" || decoded[\"security\"] == \"tls\" {\n"
+        "\t\topts.TLS = &T.OutboundTLSOptions{Enabled: true, Insecure: true}\n"
+        "\t}\n"
+        "\tresult := T.Outbound{Type: \"ssh\", Tag: u.Name, Options: opts}\n"
+        "\treturn &result, nil\n",
+    ),
+])
+print("patch applied")
