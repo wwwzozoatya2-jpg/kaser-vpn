@@ -1,5 +1,6 @@
 import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:gap/gap.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/model/constants.dart';
@@ -10,6 +11,7 @@ import 'package:hiddify/features/connection/model/connection_status.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
 import 'package:hiddify/features/proxy/active/active_proxy_notifier.dart';
 import 'package:hiddify/features/proxy/model/proxy_entity.dart';
+import 'package:hiddify/features/stats/notifier/stats_notifier.dart';
 import 'package:hiddify/utils/custom_loggers.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -26,6 +28,8 @@ class ActiveProxyDelayIndicator extends HookConsumerWidget with InfraLogger {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(translationsProvider).requireValue;
+    // a hook: it has to run before any early return below
+    final lastFlow = useRef<DateTime?>(null);
     // the ping the core found, the timeout it found, or the check still out: the pill is the
     // check, and it shows while the tunnel is up
     final connected = ref.watch(
@@ -58,7 +62,19 @@ class ActiveProxyDelayIndicator extends HookConsumerWidget with InfraLogger {
     final error = theme.colorScheme.error;
     final bold = theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600);
     // The selected proxy can be dead while the hop shows no delay yet, so the card says so too.
-    final dead = (delay > 0 && !isValid) || card?.serverStatus == StepStatus.failed;
+    // bytes moving through the tunnel are stronger proof than a url test: while they are, the
+    // pill must not claim the proxy is dead. Five seconds of grace, so one idle sample between
+    // two bursts does not flip the badge back on.
+    final flowing = ref.watch(
+      statsNotifierProvider.select((s) {
+        final v = s.valueOrNull;
+        return v != null && (v.downlink + v.uplink) > 0;
+      }),
+    );
+    if (flowing) lastFlow.value = DateTime.now();
+    final aliveByTraffic =
+        lastFlow.value != null && DateTime.now().difference(lastFlow.value!) < const Duration(seconds: 5);
+    final dead = ((delay > 0 && !isValid) || card?.serverStatus == StepStatus.failed) && !aliveByTraffic;
     final offer = card?.offerLowest ?? false;
 
     final content = switch ((offer, dead)) {
