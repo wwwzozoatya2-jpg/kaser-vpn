@@ -56,8 +56,9 @@ sealed class ConnectionStatus with _$ConnectionStatus {
   String present(TranslationsEn t) => switch (this) {
     Disconnected() => t.connection.tapToConnect,
     Connecting() => t.connection.connecting,
-    Waiting() => t.connection.waiting,
-    NoAvailableProxies() => t.connection.noAvailableProxies,
+    // the core is up in both: the tunnel carries traffic while the first ping is still out, and
+    // the check itself is shown as a badge, not as the state of the connection
+    Waiting() || NoAvailableProxies() => t.connection.connected,
     Connected() => t.connection.connected,
     Disconnecting() => t.connection.disconnecting,
     HotReloading() => t.connection.hotReloading,
