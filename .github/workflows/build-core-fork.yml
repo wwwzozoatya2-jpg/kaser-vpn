@@ -21,8 +21,8 @@ on:
         default: ''
 
 env:
-  CORE_REPO: https://github.com/wwwzozoatya2-jpg/hiddify-core
-  DEFAULT_COMMIT: 9611930d4364b0a55660965a2151117e2a4a99ee
+  CORE_REPO: https://github.com/hiddify/hiddify-core
+  DEFAULT_COMMIT: 4e5a9a357003d0a995360586702fd24c53042e3f
   DEFAULT_TAGS: with_gvisor,with_quic,with_wireguard,with_utls,with_clash_api,with_grpc,with_awg,tfogo_checklinkname0,with_conntrack,with_embedded_tor,with_openvpn,with_openconnect,with_masque,with_kcp,with_sudoku,with_bond,with_call,with_xdrive,with_v2ray_api,with_naive_outbound
 
 jobs:
@@ -45,6 +45,17 @@ jobs:
           git submodule update -q --init --recursive --depth 1
           echo "building $(git log --oneline -1)"
           ls
+
+      - name: Apply the SSH-over-TLS patch to the core
+        run: |
+          set -euo pipefail
+          cd hiddify-core
+          python3 ../.github/scripts/patch_ssh_tls.py
+          echo "== changed files in hiddify-sing-box"
+          git -C hiddify-sing-box status --porcelain
+          echo "== changed files in ray2sing"
+          git -C ray2sing status --porcelain
+          sha256sum hiddify-sing-box/option/ssh.go hiddify-sing-box/protocol/ssh/outbound.go ray2sing/ray2sing/ssh.go
 
       - name: Set up Go
         uses: actions/setup-go@v5
