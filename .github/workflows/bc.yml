@@ -1,0 +1,118 @@
+# Builds the sing-box core library ourselves instead of downloading the upstream
+# prebuilt one. Upstream builds the Android library with -gcflags "all=-N -l"
+# (no optimization, no inlining), which roughly doubles the size of the native
+# library. Same source, same protocol tags, optimized build.
+name: Build core
+
+on:
+  workflow_dispatch:
+    inputs:
+      tags:
+        description: sing-box build tags, comma separated. Empty - the set the shipped core was built with.
+        type: string
+        default: ''
+      commit:
+        description: hiddify-core commit to build. Empty - the commit the shipped core was built from.
+        type: string
+        default: ''
+      release_tag:
+        description: Release tag to publish hiddify-lib-android.tar.gz under. Empty - artifact only.
+        type: string
+        default: ''
+
+env:
+  CORE_REPO: https://github.com/wwwzozoatya2-jpg/hiddify-core
+  DEFAULT_COMMIT: 76e8c7fd7c192269b788e4fab5eb6b4d18213c9d
+  DEFAULT_TAGS: with_gvisor,with_quic,with_wireguard,with_utls,with_clash_api,with_grpc,with_awg,tfogo_checklinkname0,with_conntrack,with_embedded_tor,with_openvpn,with_openconnect,with_masque,with_kcp,with_sudoku,with_bond,with_call,with_xdrive,with_v2ray_api,with_naive_outbound
+
+jobs:
+  core:
+    name: android library
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: write
+    steps:
+      - name: Check out the core
+        run: |
+          git config --global url."https://github.com/".insteadOf "ssh://git@github.com/"
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+          git init -q hiddify-core
+          cd hiddify-core
+          git remote add origin "$CORE_REPO"
+          git fetch -q --depth 1 origin "${COMMIT_INPUT:-$DEFAULT_COMMIT}" || git fetch -q --depth 1 origin v3
+          git checkout -q FETCH_HEAD
+          git submodule update -q --init --recursive --depth 1
+          echo "building $(git log --oneline -1)"
+          ls
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: hiddify-core/go.mod
+          cache: false
+
+      - name: Set up Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: zulu
+          java-version: '17'
+
+      - name: Set up the NDK
+        id: setup-ndk
+        uses: nttld/setup-ndk@v1.4.0
+        with:
+          ndk-version: r28
+          add-to-path: true
+          local-cache: false
+          link-to-sdk: true
+
+      - name: Install gomobile
+        run: |
+          go install github.com/sagernet/gomobile/cmd/gomobile@v0.1.11
+          go install github.com/sagernet/gomobile/cmd/gobind@v0.1.11
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Build the library
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+          TAGS_INPUT: ${{ inputs.tags }}
+        run: |
+          set -euo pipefail
+          cd hiddify-core
+          TAGS="${TAGS_INPUT:-$DEFAULT_TAGS}"
+          echo "tags: $TAGS"
+          mkdir -p bin
+          CGO_LDFLAGS="-O2 -g -s -w -Wl,-z,max-page-size=16384" \
+          gomobile bind -v -androidapi=21 -javapkg=com.hiddify.core -libname=hiddify-core \
+            -tags="$TAGS" -trimpath -ldflags="-w -s -checklinkname=0 -buildid=" \
+            -target=android -o bin/hiddify-core.aar \
+            github.com/sagernet/sing-box/experimental/libbox ./platform/mobile
+          ls -l bin/hiddify-core.aar
+          unzip -l bin/hiddify-core.aar | grep -E "\.so|classes.jar"
+
+      - name: Package
+        run: |
+          set -euo pipefail
+          cd hiddify-core/bin
+          tar czf hiddify-lib-android.tar.gz hiddify-core.aar
+          ls -l hiddify-lib-android.tar.gz
+          sha256sum hiddify-lib-android.tar.gz
+
+      - name: Upload the artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hiddify-lib-android
+          path: hiddify-core/bin/hiddify-lib-android.tar.gz
+          retention-days: 30
+
+      - name: Publish the release asset
+        if: inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+            || gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --title "Core $RELEASE_TAG" --notes "Optimized sing-box core library for the Android app."
+          gh release upload "$RELEASE_TAG" hiddify-core/bin/hiddify-lib-android.tar.gz --repo "$GITHUB_REPOSITORY" --clobber
