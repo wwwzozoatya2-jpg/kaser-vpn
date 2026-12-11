@@ -20,12 +20,18 @@ class ActiveProxyDelayIndicator extends HookConsumerWidget with InfraLogger {
   /// this slot and recenter the connect button.
   static const _slotHeight = 40.0;
 
+  /// Connected, but the check got no answer: amber, between connected and failed.
+  static const _noAnswer = Color(0xFFE3A63A);
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(translationsProvider).requireValue;
-    // a ping the core found, or the timeout it found on the proxy the user selected
+    // the ping the core found, the timeout it found, or the check still out: the pill is the
+    // check, and it shows while the tunnel is up
     final connected = ref.watch(
-      connectionNotifierProvider.select((s) => s.valueOrNull is Connected || s.valueOrNull is NoAvailableProxies),
+      connectionNotifierProvider.select(
+        (s) => s.valueOrNull is Connected || s.valueOrNull is NoAvailableProxies || s.valueOrNull is Waiting,
+      ),
     );
     // Stale OutboundInfo can linger in valueOrNull after disconnect; never show then.
     if (!connected) return const SizedBox.shrink();
@@ -76,9 +82,10 @@ class ActiveProxyDelayIndicator extends HookConsumerWidget with InfraLogger {
         key: const ValueKey('dead'),
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(FluentIcons.wifi_off_24_regular, size: 18, color: error),
+          Icon(FluentIcons.wifi_off_24_regular, size: 18, color: _noAnswer),
           const Gap(6),
-          Text(t.pages.proxies.delay.unavailable, style: bold?.copyWith(color: error)),
+          // the check got no answer; the tunnel itself is up, so this is not the connection failing
+          Text(t.connection.health.notResponding, style: bold?.copyWith(color: _noAnswer)),
         ],
       ),
       _ => Row(
