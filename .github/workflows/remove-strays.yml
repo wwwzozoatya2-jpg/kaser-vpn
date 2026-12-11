@@ -1,0 +1,28 @@
+name: Remove stray files
+
+# One-off: removes files that were uploaded into the wrong paths by mistake, then removes itself.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  remove:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Delete the stray files and this workflow
+        run: |
+          set -e
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git rm -f \
+            "lib/features/proxy/active/strings.xml" \
+            "lib/features/home/widget/PanelViewModel.kt" \
+            "lib/features/home/widget/ProfileViewModel.kt" \
+            "lib/features/connection/model/KaserPanel.kt" \
+            "lib/features/connection/model/PanelProfile.kt" \
+            ".github/workflows/remove-strays.yml"
+          git commit -m "Remove stray files uploaded into the Flutter source tree"
+          git push
