@@ -106,8 +106,8 @@ class ConnectionButton extends HookConsumerWidget {
         _Look.loading => "",
         _Look.disconnected => t.connection.tapToConnect,
         _Look.connecting => t.connection.connecting,
-        _Look.waiting => t.connection.waiting,
-        _Look.noProxies => t.connection.noAvailableProxies,
+        // the core is up in both: the tunnel is carrying traffic, and the check is the pill below
+        _Look.waiting || _Look.noProxies => t.connection.connected,
         // connected says the traffic gets through; when it does not, say what stops it
         _Look.connected when degraded =>
           health!.pick == HealthState.failed ? h.pickDead : h.hopFailed(chain: chainName),
@@ -130,10 +130,13 @@ class ConnectionButton extends HookConsumerWidget {
         // the traffic waits for the chain hop: still on its way
         _Look.connected when hopPending => const Color(0xFF455FE9),
         _Look.connected => buttonTheme.connectedColor!,
-        _Look.noProxies => const Color.fromARGB(255, 185, 176, 103),
+        // up, but the check got no answer: amber, between connected and failed
+        _Look.noProxies => _degradedColor,
         _Look.failed => Colors.red,
+        // the tunnel is up while the first ping is still out
+        _Look.waiting => buttonTheme.connectedColor!,
         // the logo's own blue while the connection is on its way
-        _Look.connecting || _Look.waiting || _Look.hotReloading || _Look.disconnecting => const Color(0xFF455FE9),
+        _Look.connecting || _Look.hotReloading || _Look.disconnecting => const Color(0xFF455FE9),
         _ => buttonTheme.idleColor!,
       },
       image: switch (look) {
