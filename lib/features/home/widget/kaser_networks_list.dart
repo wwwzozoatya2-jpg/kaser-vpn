@@ -20,7 +20,8 @@ import 'package:hiddify/features/proxy/overview/proxies_overview_notifier.dart';
 import 'package:hiddify/utils/custom_loggers.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-/// Where a tap made while the service is down is kept until it can be applied.
+/// Where the pick is kept, also while the service is down: it is applied as soon as the core
+/// carries the server, so a manual choice outlives a connection.
 const _pickedTagPrefKey = "kaser.home-picked-tag";
 
 /// One server from the profile's saved config.
@@ -677,22 +678,38 @@ class KaserNetworksList extends HookConsumerWidget with InfraLogger {
       };
     }, [items.length, profileId, serviceRunning]);
 
-    // A tap while offline could not reach the core; apply it once the live group carries the server.
-    // Only that tap: applying it whenever the two differ undid every switch made anywhere else, the
-    // fastest-in-group one among them. Runs after the frame because changeProxy writes provider state.
+    // His pick wins. Once the live group carries the servers, select the one he chose, also when he
+    // chose it while the service was down. Once per connection: after that, a switch made anywhere
+    // else (the proxy list, "fastest") is his newest pick and is never undone here. The pick is
+    // dropped when the config no longer holds that server, as a refresh can rewrite it.
+    // Runs after the frame because changeProxy writes provider state.
+    final appliedFor = useState<String?>(null);
     useEffect(() {
-      if (!pendingPick.value) return null;
       final group = liveGroup;
       final wanted = picked.value;
-      if (group == null || wanted == null) return null;
-      if (!group.items.any((e) => e.tag == wanted)) return null;
+      if (group == null) {
+        // a new connection starts over
+        appliedFor.value = null;
+        return null;
+      }
+      if (appliedFor.value == group.tag && !pendingPick.value) return null;
+      final member = wanted != null && group.items.any((e) => e.tag == wanted);
+      if (wanted != null && !member) {
+        picked.value = null;
+        pendingPick.value = false;
+        appliedFor.value = group.tag;
+        final store = prefs;
+        if (store != null) unawaited(store.remove(_pickedTagPrefKey));
+        return null;
+      }
+      appliedFor.value = group.tag;
       pendingPick.value = false;
-      if (group.selected == wanted) return null;
+      if (!member || group.selected == wanted) return null;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         ref.read(proxiesOverviewNotifierProvider.notifier).changeProxy(group.tag, wanted);
       });
       return null;
-    }, [liveGroup?.selected, picked.value, pendingPick.value]);
+    }, [liveGroup?.tag, liveGroup?.selected, liveGroup?.items.length, picked.value, pendingPick.value]);
 
     if (profileId == null || (configAsync.hasData && items.isEmpty)) {
       return const SliverToBoxAdapter(child: SizedBox.shrink());
@@ -706,6 +723,8 @@ class KaserNetworksList extends HookConsumerWidget with InfraLogger {
     Future<void> select(KaserNetworkItem item) async {
       picked.value = item.tag;
       await prefs?.setString(_pickedTagPrefKey, item.tag);
+      // kept until the core actually carries it: a tap the core could not take must not be lost
+      pendingPick.value = true;
       final group = liveGroup;
       if (group != null && group.items.any((e) => e.tag == item.tag)) {
         await ref.read(proxiesOverviewNotifierProvider.notifier).changeProxy(group.tag, item.tag);
