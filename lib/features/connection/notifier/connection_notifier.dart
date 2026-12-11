@@ -64,6 +64,10 @@ class ConnectionNotifier extends _$ConnectionNotifier with AppLogger {
     // further taps are ignored with no error. Proxy/stats notifiers already watch the signal.
 
     yield* _connectionRepo.watchConnectionStatus().doOnData((event) {
+      // A profile whose only proxy still has a fresh cached ping makes the core skip its own
+      // start-time test, so it waits for a ping it never schedules. Ask for one test instead.
+      if (event is Connecting || event is Disconnected) _waitingTests = 0;
+      if (event is Waiting) unawaited(_testWhenWaiting());
       // A failed startup attempt is retried (see _restoreWithRetries): the user still wants to be
       // connected, and clearing it here made the first retry give up as if they had disconnected.
       if (event case Disconnected(connectionFailure: final _?) when PlatformUtils.isDesktop && !_restoring) {
@@ -115,6 +119,32 @@ class ConnectionNotifier extends _$ConnectionNotifier with AppLogger {
     await ref.read(Preferences.startedByUser.notifier).update(true);
     // Not awaited: the retries can take longer than bootstrap should wait.
     unawaited(_restoreWithRetries());
+  }
+
+  /// How many tests were asked of this connection while it reported WAITING.
+  int _waitingTests = 0;
+
+  /// Asks the running core for one url test while it reports WAITING, at most twice per
+  /// connection. The core skips a proxy whose cached ping is younger than its test interval, so a
+  /// single-proxy profile can otherwise sit in WAITING with nothing ever dialled. Never on the
+  /// status stream's path: a slow test must not hold the status back.
+  Future<void> _testWhenWaiting() async {
+    if (_waitingTests >= 2) return;
+    _waitingTests++;
+    final service = ref.read(hiddifyCoreServiceProvider);
+    // the group list arrives a moment after the start, so wait for it rather than test nothing
+    for (var attempt = 0; attempt < 12; attempt++) {
+      final tags = [for (final group in service.latest.items) for (final proxy in group.items) proxy.tag];
+      if (tags.isNotEmpty) {
+        try {
+          await service.urlTest('', tags: tags).run().timeout(const Duration(seconds: 15));
+        } catch (e) {
+          loggy.debug("url test while waiting failed: $e");
+        }
+        return;
+      }
+      await Future.delayed(const Duration(milliseconds: 250));
+    }
   }
 
   /// Tries the startup connect up to [startupConnectAttempts] times. Only the last failure
