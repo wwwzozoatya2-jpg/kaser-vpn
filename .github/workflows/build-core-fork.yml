@@ -33,6 +33,11 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Check out this workflow's own repository
+        uses: actions/checkout@v4
+        with:
+          path: app
+
       - name: Check out the core
         run: |
           git config --global url."https://github.com/".insteadOf "ssh://git@github.com/"
@@ -50,7 +55,7 @@ jobs:
         run: |
           set -euo pipefail
           cd hiddify-core
-          python3 ../.github/scripts/patch_ssh_tls.py
+          python3 "$GITHUB_WORKSPACE/app/.github/scripts/patch_ssh_tls.py"
           echo "== changed files in hiddify-sing-box"
           git -C hiddify-sing-box status --porcelain
           echo "== changed files in ray2sing"
