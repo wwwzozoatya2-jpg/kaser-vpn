@@ -115,20 +115,32 @@ class _SplashCoverState extends State<_SplashCover> {
 }
 
 /// The art itself: scaled to fill, centred, overflow cropped.
+///
+/// On a screen wider than the art (a tablet held sideways, a desktop window) filling it would crop
+/// the emblem's head and lose the KASER VPN wordmark entirely, so there the whole art is shown,
+/// centred, on its own background colour. Everywhere else it fills the screen.
 class LaunchArt extends StatelessWidget {
   const LaunchArt({super.key});
 
+  /// The art's own shape, 1530 x 2720.
+  static const _artAspect = 1530 / 2720;
+
   @override
   Widget build(BuildContext context) {
-    return const ColoredBox(
+    return ColoredBox(
       color: _launchBackground,
       child: SizedBox.expand(
-        child: Image(
-          image: AssetImage(_art),
-          fit: BoxFit.cover,
-          alignment: Alignment.center,
-          filterQuality: FilterQuality.medium,
-          gaplessPlayback: true,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final wide = constraints.maxWidth / constraints.maxHeight > _artAspect;
+            return Image(
+              image: const AssetImage(_art),
+              fit: wide ? BoxFit.contain : BoxFit.cover,
+              alignment: Alignment.center,
+              filterQuality: FilterQuality.medium,
+              gaplessPlayback: true,
+            );
+          },
         ),
       ),
     );
