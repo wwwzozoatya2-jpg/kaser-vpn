@@ -97,12 +97,16 @@ class NewVersionDialog extends HookConsumerWidget with PresLogger {
                   title: Text(text.deleteApk),
                 ),
               ...switch (updater) {
-                AppUpdaterDownloading(:final progress) => [
+                AppUpdaterDownloading(:final progress, :final route, :final port) => [
                   const Gap(16),
                   LinearProgressIndicator(value: progress),
                   const Gap(6),
                   Text(
-                    progress == null ? text.downloading : '${text.downloading} ${(progress * 100).round()}%',
+                    [
+                      progress == null ? text.downloading : '${text.downloading} ${(progress * 100).round()}%',
+                      if (route != null) (route == UpdateRoute.connection ? text.viaConnection : text.direct),
+                      if (port != null) ':$port',
+                    ].join(' · '),
                     style: theme.textTheme.bodySmall,
                   ),
                 ],
