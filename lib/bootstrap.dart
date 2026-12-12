@@ -38,7 +38,9 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 
 Future<void> lazyBootstrap(WidgetsBinding widgetsBinding, Environment env) async {
-  NativeSplash.preserve(widgetsBinding);
+  // the art is the first frame Flutter paints, decoded before the work below so it is there
+  // the moment the window stops showing the platform's own splash
+  await NativeSplash.preserve(widgetsBinding);
   // phase 1 — console and the in-memory history, before the folders are known
   logStart();
   FlutterError.onError = Logger.logFlutterError;
