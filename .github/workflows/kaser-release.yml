@@ -6,7 +6,7 @@ on:
       tag:
         description: 'Release tag (bump the default after every release)'
         required: true
-        default: 'v1.0.72'
+        default: 'v1.0.73'
 
 jobs:
   build-number:
