@@ -138,8 +138,6 @@ class LaunchArt extends StatelessWidget {
             return Image(
               image: const AssetImage(_art),
               fit: wide ? BoxFit.contain : BoxFit.cover,
-              alignment: Alignment.center,
-              filterQuality: FilterQuality.medium,
               gaplessPlayback: true,
             );
           },
