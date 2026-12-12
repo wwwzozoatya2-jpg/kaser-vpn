@@ -458,7 +458,14 @@
         "useSystemTlsEngineMsg": "تستخدم الاتصالات التي ليس لها بصمة TLS بروتوكول TLS الخاص بـ macOS أو iOS أو Windows بعد اجتيازه فحصًا على هذا الجهاز؛ وإلا فإنها تبدو مثل Chrome.",
         "uploadTestSize": "حجم اختبار الرفع",
         "megabytes": "$n ميغابايت",
-        "speedTest": "اختبار السرعة"
+        "speedTest": "اختبار السرعة",
+        "storage": "المساحة المستخدمة",
+        "storageUnreadable": "مش قادر أقرأ مساحة التطبيق.",
+        "updateFiles": "ملفات التحديث",
+        "coreLog": "سجل النواة",
+        "otherFiles": "حاجات تانية",
+        "clearUpdateFiles": "مسح",
+        "updateFilesCleared": "تم مسح ملفات التحديث."
       },
       "routing": {
         "title": "التوجيه",
