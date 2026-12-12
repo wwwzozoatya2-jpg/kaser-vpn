@@ -13,6 +13,7 @@ import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
 import 'package:hiddify/core/widget/adaptive_icon.dart';
 import 'package:hiddify/features/app_update/notifier/app_update_notifier.dart';
 import 'package:hiddify/features/app_update/notifier/app_update_state.dart';
+import 'package:hiddify/features/app_update/notifier/app_updater.dart';
 import 'package:hiddify/gen/assets.gen.dart';
 import 'package:hiddify/utils/utils.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -40,6 +41,12 @@ class AboutPage extends HookConsumerWidget {
       }
     });
 
+    // the release the route test would fetch: the same one the download would use
+    final testableRelease = switch (appUpdate) {
+      AppUpdateStateAvailable(:final versionInfo) || AppUpdateStateIgnored(:final versionInfo) => versionInfo,
+      _ => null,
+    };
+
     final conditionalTiles = [
       if (appInfo.release.allowCustomUpdateChecker)
         ListTile(
@@ -50,6 +57,31 @@ class AboutPage extends HookConsumerWidget {
           },
           onTap: () async {
             await ref.read(appUpdateNotifierProvider.notifier).check();
+          },
+        ),
+      if (appInfo.release.allowCustomUpdateChecker && testableRelease != null)
+        ListTile(
+          title: Text(t.pages.about.testDownload),
+          subtitle: Text(t.pages.about.testDownloadMsg),
+          trailing: const Icon(FluentIcons.arrow_download_24_regular),
+          onTap: () async {
+            final messenger = ref.read(inAppNotificationControllerProvider);
+            final probe = await ref.read(appUpdaterProvider.notifier).probe(testableRelease);
+            final routeText = probe.route == UpdateRoute.connection
+                ? t.dialogs.newVersion.viaConnection
+                : t.dialogs.newVersion.direct;
+            final cause = probe.localPortClosed ? ' · ${t.dialogs.newVersion.portClosed}' : '';
+            final port = ' · :${probe.port}';
+            if (probe.error case final error?) {
+              messenger.showErrorToast('$routeText$cause$port · $error');
+              return;
+            }
+            final mb = probe.bytes / (1024 * 1024);
+            final seconds = probe.took.inMilliseconds / 1000;
+            final speed = seconds > 0 ? mb / seconds : 0.0;
+            messenger.showSuccessToast(
+              '$routeText$cause$port · ${mb.toStringAsFixed(1)} MB · ${speed.toStringAsFixed(1)} MB/s',
+            );
           },
         ),
       if (appInfo.release.allowCustomUpdateChecker)
