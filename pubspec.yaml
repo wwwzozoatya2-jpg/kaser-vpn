@@ -184,6 +184,8 @@ flutter:
     - assets/images/home_starfield.jpg
     - assets/images/connect_connected.webp
     - assets/images/connect_disconnected.webp
+    - assets/images/connect_disc.webp
+    - assets/images/connect_ring.webp
     - assets/images/source/ic_launcher_border.png
     - assets/router_mode.ps1
 
