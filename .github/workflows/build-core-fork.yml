@@ -62,11 +62,12 @@ jobs:
           git -C ray2sing status --porcelain
           sha256sum hiddify-sing-box/option/ssh.go hiddify-sing-box/protocol/ssh/outbound.go ray2sing/ray2sing/ssh.go
 
-      - name: Apply the local proxy status patch to the core
+      - name: Apply the Kaser patches to the core
         run: |
           set -euo pipefail
           cd hiddify-core
           python3 "$GITHUB_WORKSPACE/app/.github/scripts/patch_local_proxy_status.py"
+          python3 "$GITHUB_WORKSPACE/app/.github/scripts/patch_log_rotation.py"
           sudo apt-get update -qq
           sudo apt-get install -y -qq protobuf-compiler
           go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.8
