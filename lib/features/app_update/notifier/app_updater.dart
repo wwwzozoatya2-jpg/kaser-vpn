@@ -33,6 +33,51 @@ InstallKind installKind(Ref ref) => InstallKind.detect(ref.watch(appInfoProvider
 
 /// Removes the update files a past download left in the cache (Android), once the update they
 /// carried is installed or abandoned: the app runs again, so the installer is done with them.
+/// The folder the updater downloads into: Android's cache directory, which the system installer
+/// reads the APK from (res/xml/update_paths.xml).
+Future<Directory> updatesDirectory() async => Directory(p.join((await getTemporaryDirectory()).path, 'updates'));
+
+/// What the app keeps on disk, split the way the settings entry shows it.
+typedef StorageBreakdown = ({int updateFiles, int coreLog, int other});
+
+Future<int> _sizeOf(Iterable<FileSystemEntity> entities) async {
+  var total = 0;
+  for (final entity in entities) {
+    try {
+      if (entity is File) {
+        total += await entity.length();
+      } else if (entity is Directory) {
+        total += await _sizeOf(entity.list(recursive: true, followLinks: false));
+      }
+    } catch (_) {
+      // a file that vanished or can not be read is not counted
+    }
+  }
+  return total;
+}
+
+/// The update files, the core's log (with its one rotated file) and everything else the app keeps.
+Future<StorageBreakdown> readStorageBreakdown(Directory workingDir) async {
+  var updateFiles = 0;
+  try {
+    final updates = await updatesDirectory();
+    if (updates.existsSync()) updateFiles = await _sizeOf([updates]);
+  } catch (_) {}
+  var coreLog = 0;
+  for (final name in ['data/box.log', 'data/box.log.1']) {
+    try {
+      final file = File(p.join(workingDir.path, name));
+      if (file.existsSync()) coreLog += await file.length();
+    } catch (_) {}
+  }
+  var total = 0;
+  try {
+    if (workingDir.existsSync()) total = await _sizeOf([workingDir]);
+  } catch (_) {}
+  final other = total - coreLog;
+  return (updateFiles: updateFiles, coreLog: coreLog, other: other < 0 ? 0 : other);
+}
+
 Future<void> deleteDownloadedUpdates() async {
   try {
     final directory = Directory(p.join((await getTemporaryDirectory()).path, 'updates'));
@@ -264,6 +309,14 @@ class AppUpdater extends _$AppUpdater with AppLogger {
     final directory = Directory(p.join((await getTemporaryDirectory()).path, 'updates'));
     await directory.create(recursive: true);
     final file = File(p.join(directory.path, asset.name));
+    final part = File('${file.path}.part');
+    // only this download may take space: other releases' APKs and abandoned parts go now
+    for (final entity in directory.listSync()) {
+      if (entity.path == file.path || entity.path == part.path) continue;
+      try {
+        await entity.delete(recursive: true);
+      } catch (_) {}
+    }
     if (file.existsSync()) {
       // a download the installer did not take yet, e.g. while the user gave the permission
       if (await _matches(file, asset.size, digest)) return file;
@@ -272,9 +325,14 @@ class AppUpdater extends _$AppUpdater with AppLogger {
     _cancel = CancelToken();
     // The download goes to a .part file that a dropped connection resumes, and only a file whose
     // size and SHA-256 match the release is moved into place for the installer.
-    final part = File('${file.path}.part');
     for (var round = 0; round < 2; round++) {
-      await _fetch(asset, part);
+      try {
+        await _fetch(asset, part);
+      } catch (_) {
+        // a cancelled or failed attempt leaves nothing behind to resume from by accident
+        if (_cancel?.cancelError != null && part.existsSync()) await part.delete();
+        rethrow;
+      }
       if (_cancel?.cancelError case final cancellation?) throw cancellation;
       // Stream the artifact so verifying an AppImage/APK does not load it all into memory.
       if (await _matches(part, asset.size, digest)) {
@@ -456,6 +514,12 @@ class AppUpdater extends _$AppUpdater with AppLogger {
           _waitForPermission(file);
         } else {
           state = const AppUpdaterIdle();
+          // the installer has the file: it is 68 MB that nothing else needs
+          if (ref.read(Preferences.deleteApkAfterInstall)) {
+            try {
+              if (file.existsSync()) await file.delete();
+            } catch (_) {}
+          }
         }
       case InstallKind.windowsSetup:
         // the setup closes the app itself (CloseApplications=force) and installs over it
