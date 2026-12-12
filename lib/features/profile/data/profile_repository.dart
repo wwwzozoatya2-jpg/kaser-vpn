@@ -193,7 +193,8 @@ class ProfileRepositoryImpl with ExceptionHandler, InfraLogger implements Profil
           if (userOverride != null) {
             profEntity = profEntity.copyWith(userOverride: userOverride);
           }
-          task = _profileParser
+          final startedAt = DateTime.now();
+          final update = _profileParser
               .updateRemote(rp: profEntity, tempFilePath: tempFile.path, cancelToken: cancelToken, onRetry: onRetry)
               .flatMap(
                 (profEntity) =>
@@ -209,6 +210,24 @@ class ProfileRepositoryImpl with ExceptionHandler, InfraLogger implements Profil
                       }, ProfileFailure.unexpected),
                     ),
               );
+          // The config can land before the call that reads it back gives up: a slow parse, a dropped
+          // answer. The file is the truth, so the row is written from it and the refresh counts as done
+          // instead of reporting a failure his own configs do not show.
+          task = TaskEither<ProfileFailure, Unit>(() async {
+            final result = await update.run();
+            if (result.isRight()) return result;
+            if (!file.existsSync() || !file.lastModifiedSync().isAfter(startedAt)) return result;
+            final repaired = _profileParser.offlineUpdate(profile: profEntity, tempFilePath: file.path);
+            final entry = repaired.fold((_) => null, (entry) => entry);
+            if (entry == null) return result;
+            loggy.warning('the update reported [$result] but the config file changed: keeping it');
+            try {
+              await _profileDataSource.edit(id, entry);
+            } catch (error, stackTrace) {
+              return left<ProfileFailure, Unit>(ProfileFailure.unexpected(error, stackTrace));
+            }
+            return right<ProfileFailure, Unit>(unit);
+          });
         } else {
           // Add
           task = _profileParser
