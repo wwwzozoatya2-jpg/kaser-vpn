@@ -991,6 +991,8 @@
       "changelog": "ما الجديد",
       "updateNow": "التحديث الآن",
       "downloading": "جارٍ التنزيل…",
+      "noTunnelRoute": "الاتصال شغال بس مفيش مسار للتنزيل",
+      "openApkInBrowser": "فتح الـ APK في المتصفح",
       "portClosed": "المنفذ المحلي مقفل في وضع VPN",
       "fellBack": "تحوّل إلى مباشر",
       "viaConnection": "عبر الاتصال",
