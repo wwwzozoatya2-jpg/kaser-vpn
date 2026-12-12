@@ -11,6 +11,7 @@ import 'package:flutter/services.dart';
 import 'package:hiddify/features/common/general_pref_tiles.dart';
 import 'package:hiddify/features/kaser/kaser_device.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
+import 'package:hiddify/features/app_update/widget/storage_tile.dart';
 import 'package:hiddify/features/settings/widget/preference_tile.dart';
 import 'package:hiddify/hiddifycore/core_interface/core_interface_mobile.dart';
 import 'package:hiddify/singbox/model/singbox_config_enum.dart';
@@ -29,24 +30,26 @@ class GeneralPage extends HookConsumerWidget {
       body: ListView(
         children: [
           const LocalePrefTile(),
+          const StorageTile(),
           const ThemeModePrefTile(),
           const EnableAnalyticsPrefTile(),
           // Kaser: the device ID stays reachable here after the home card hides on activation.
           switch (ref.watch(kaserIdentityProvider)) {
             AsyncData(:final value) => ListTile(
-                leading: const Icon(Icons.verified_user_outlined),
-                title: const Text('معرّف جهازك', textDirection: TextDirection.rtl),
-                subtitle: Text(
-                  KaserDeviceCard.groupedId(value.id),
-                  textDirection: TextDirection.ltr,
-                  style: const TextStyle(fontFamily: 'monospace', letterSpacing: 1),
-                ),
-                onTap: () {
-                  Clipboard.setData(ClipboardData(text: value.id));
-                  ScaffoldMessenger.of(context)
-                      .showSnackBar(const SnackBar(content: Text('اتنسخ ✓'), duration: Duration(seconds: 1)));
-                },
+              leading: const Icon(Icons.verified_user_outlined),
+              title: const Text('معرّف جهازك', textDirection: TextDirection.rtl),
+              subtitle: Text(
+                KaserDeviceCard.groupedId(value.id),
+                textDirection: TextDirection.ltr,
+                style: const TextStyle(fontFamily: 'monospace', letterSpacing: 1),
               ),
+              onTap: () {
+                Clipboard.setData(ClipboardData(text: value.id));
+                ScaffoldMessenger.of(
+                  context,
+                ).showSnackBar(const SnackBar(content: Text('اتنسخ ✓'), duration: Duration(seconds: 1)));
+              },
+            ),
             _ => const SizedBox.shrink(),
           },
           SwitchListTile.adaptive(
