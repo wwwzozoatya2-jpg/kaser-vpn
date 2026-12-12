@@ -212,7 +212,6 @@ class ProfileParser with InfraLogger {
     final link = url.trim();
     final problems = <(DownloadProblem, int?)>[];
     final details = <String>[];
-    const routeTimeout = Duration(seconds: 12);
 
     Future<Map<String, dynamic>?> tryDirect() async {
       try {
@@ -222,7 +221,6 @@ class ProfileParser with InfraLogger {
           cancelToken: token,
           retry: false,
           directOnly: true,
-          timeout: routeTimeout,
         );
         return _flattenHeaders(rs.headers.map);
       } on DioException catch (err) {
@@ -270,7 +268,6 @@ class ProfileParser with InfraLogger {
           cancelToken: token,
           retry: false,
           proxyOnly: true,
-          timeout: routeTimeout,
         );
         return _flattenHeaders(rs.headers.map);
       } on DioException catch (err) {
@@ -285,10 +282,12 @@ class ProfileParser with InfraLogger {
     // same way the connection does, which is the route that answers when a direct request is what the
     // tunnel is swallowing. Then straight out over the phone's network, then the core. Each on a short
     // leash, so a route that cannot reach the host does not hold the update for a minute.
-    for (final route in [tryProxy, tryDirect, tryCore]) {
-      final headers = await route();
-      if (headers != null) return headers;
-    }
+    final viaProxy = await tryProxy();
+    if (viaProxy != null) return viaProxy;
+    final viaDirect = await tryDirect();
+    if (viaDirect != null) return viaDirect;
+    final viaCore = await tryCore();
+    if (viaCore != null) return viaCore;
 
     if (problems.isEmpty) {
       throw ProfileFailure.download(DownloadProblem.timeout);
