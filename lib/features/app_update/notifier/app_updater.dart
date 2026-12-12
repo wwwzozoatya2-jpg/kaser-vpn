@@ -45,10 +45,17 @@ class AppUpdaterIdle extends AppUpdaterState {
   const AppUpdaterIdle();
 }
 
-/// [progress] from 0 to 1; null while the size is not known yet.
+/// Which way the current download attempt goes: through the running tunnel's local port, so the
+/// update rides the connection he is paying for, or straight out when that port is closed.
+enum UpdateRoute { connection, direct }
+
+/// [progress] from 0 to 1; null while the size is not known yet. [route] and [port] say which way
+/// the attempt in flight is going, so the dialog can show it instead of leaving him to guess.
 class AppUpdaterDownloading extends AppUpdaterState {
-  const AppUpdaterDownloading(this.progress);
+  const AppUpdaterDownloading(this.progress, {this.route, this.port});
   final double? progress;
+  final UpdateRoute? route;
+  final int? port;
 }
 
 /// The installer runs; on desktop the app quits for it.
@@ -225,6 +232,12 @@ class AppUpdater extends _$AppUpdater with AppLogger {
       // and a node that cannot reach GitHub still lets him update on the next attempt. With the local
       // port closed every attempt is direct instead of a try at nothing.
       final viaProxy = portOpen && attempt.isEven;
+      final route = viaProxy ? UpdateRoute.connection : UpdateRoute.direct;
+      loggy.debug(
+        "update attempt ${attempt + 1}: local port ${client.port} is ${portOpen ? 'open' : 'closed'}, "
+        "going ${viaProxy ? 'through the connection' : 'direct'}",
+      );
+      state = AppUpdaterDownloading(total > 0 ? (have / total).clamp(0.0, 1.0) : null, route: route, port: client.port);
       try {
         final response = await _updateDio(viaProxy: viaProxy).get<ResponseBody>(
           asset.url,
@@ -246,7 +259,7 @@ class AppUpdater extends _$AppUpdater with AppLogger {
             final progress = total > 0 ? (have / total).clamp(0.0, 1.0) : 0.0;
             if (total > 0 && progress - shown >= 0.005) {
               shown = progress;
-              state = AppUpdaterDownloading(progress);
+              state = AppUpdaterDownloading(progress, route: route, port: client.port);
             }
           }
         } finally {
