@@ -138,6 +138,8 @@ class DioHttpClient with InfraLogger {
     String? userAgent,
     ({String username, String password})? credentials,
     bool proxyOnly = false,
+    // extra request headers, such as the conditional ones a subscription refresh sends
+    Map<String, String>? headers,
     ProgressCallback? onReceiveProgress,
     // false: one attempt, so a failure is reported at once
     bool retry = true,
@@ -148,12 +150,14 @@ class DioHttpClient with InfraLogger {
         ? "both"
         : "direct";
     final dio = _dio[mode]!;
+    final options = _options(url, userAgent: userAgent, credentials: credentials)..disableRetry = !retry;
+    if (headers != null && headers.isNotEmpty) options.headers = {...?options.headers, ...headers};
     return dio.download(
       url,
       path,
       cancelToken: cancelToken,
       onReceiveProgress: onReceiveProgress,
-      options: _options(url, userAgent: userAgent, credentials: credentials)..disableRetry = !retry,
+      options: options,
     );
   }
 
