@@ -120,12 +120,7 @@ class ProfileRepositoryImpl with ExceptionHandler, InfraLogger implements Profil
   TaskEither<ProfileFailure, Unit> deleteById(String id, bool isActive) {
     return TaskEither.tryCatch(() async {
       await _profileDataSource.deleteById(id, isActive);
-      final folder = _profilePathResolver.folder(id);
-      if (folder.existsSync()) {
-        await folder.delete(recursive: true);
-      } else {
-        await _profilePathResolver.file(id).delete();
-      }
+      await _profilePathResolver.file(id).delete();
       return unit;
     }, ProfileUnexpectedFailure.new);
   }
@@ -195,13 +190,11 @@ class ProfileRepositoryImpl with ExceptionHandler, InfraLogger implements Profil
         final TaskEither<ProfileFailure, Unit> task;
         if (profEntity != null && profEntity is RemoteProfileEntity) {
           // Update
-          var remote = profEntity;
           if (userOverride != null) {
-            remote = remote.copyWith(userOverride: userOverride);
+            profEntity = profEntity.copyWith(userOverride: userOverride);
           }
-          final startedAt = DateTime.now();
-          final chain = _profileParser
-              .updateRemote(rp: remote, tempFilePath: tempFile.path, cancelToken: cancelToken, onRetry: onRetry)
+          task = _profileParser
+              .updateRemote(rp: profEntity, tempFilePath: tempFile.path, cancelToken: cancelToken, onRetry: onRetry)
               .flatMap(
                 (profEntity) =>
                     validateConfig(
@@ -216,27 +209,6 @@ class ProfileRepositoryImpl with ExceptionHandler, InfraLogger implements Profil
                       }, ProfileFailure.unexpected),
                     ),
               );
-          // The config can land before the call that reads it back gives up: a slow parse, a dropped
-          // answer. The file is the truth, so the list is brought to it instead of reporting a
-          // failure his own configs do not show.
-          task = TaskEither<ProfileFailure, Unit>(() async {
-            final first = await chain.run();
-            final failure = first.fold((l) => l, (r) => null);
-            if (failure == null) return right<ProfileFailure, Unit>(unit);
-            if (!file.existsSync() || !file.lastModifiedSync().isAfter(startedAt)) {
-              return left<ProfileFailure, Unit>(failure);
-            }
-            loggy.warning('update failed with [$failure] but the config file changed: keeping it');
-            final repaired = _profileParser.offlineUpdate(profile: remote, tempFilePath: file.path);
-            final entry = repaired.fold((l) => null, (r) => r);
-            if (entry == null) return left<ProfileFailure, Unit>(failure);
-            try {
-              await _profileDataSource.edit(id, entry);
-              return right<ProfileFailure, Unit>(unit);
-            } catch (error, stackTrace) {
-              return left<ProfileFailure, Unit>(ProfileFailure.unexpected(error, stackTrace));
-            }
-          });
         } else {
           // Add
           task = _profileParser
