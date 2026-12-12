@@ -138,15 +138,11 @@ class DioHttpClient with InfraLogger {
     String? userAgent,
     ({String username, String password})? credentials,
     bool proxyOnly = false,
-    // straight out over the network the phone is on, never through the local port
-    bool directOnly = false,
     ProgressCallback? onReceiveProgress,
     // false: one attempt, so a failure is reported at once
     bool retry = true,
   }) async {
-    final mode = directOnly
-        ? "direct"
-        : proxyOnly
+    final mode = proxyOnly
         ? "proxy"
         : await isPortOpen("127.0.0.1", port)
         ? "both"
