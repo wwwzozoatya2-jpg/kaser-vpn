@@ -218,7 +218,7 @@ class ProfileRepositoryImpl with ExceptionHandler, InfraLogger implements Profil
             if (result.isRight()) return result;
             if (!file.existsSync() || !file.lastModifiedSync().isAfter(startedAt)) return result;
             final repaired = _profileParser.offlineUpdate(profile: profEntity, tempFilePath: file.path);
-            final entry = repaired.getRight().toNullable();
+            final entry = repaired.fold((_) => null, (entry) => entry);
             if (entry == null) return result;
             loggy.warning('the update reported [$result] but the config file changed: keeping it');
             try {
