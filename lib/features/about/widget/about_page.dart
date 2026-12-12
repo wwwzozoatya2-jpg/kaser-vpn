@@ -67,11 +67,17 @@ class AboutPage extends HookConsumerWidget {
           onTap: () async {
             final messenger = ref.read(inAppNotificationControllerProvider);
             final probe = await ref.read(appUpdaterProvider.notifier).probe(testableRelease);
-            final routeText = probe.route == UpdateRoute.connection
-                ? t.dialogs.newVersion.viaConnection
-                : t.dialogs.newVersion.direct;
+            final routeText = switch (probe.route) {
+              UpdateRoute.connection => t.dialogs.newVersion.viaConnection,
+              UpdateRoute.direct => t.dialogs.newVersion.direct,
+              UpdateRoute.unavailable => t.dialogs.newVersion.noTunnelRoute,
+            };
             final cause = probe.localPortClosed ? ' · ${t.dialogs.newVersion.portClosed}' : '';
-            final port = ' · :${probe.port}';
+            final port = probe.port == null ? '' : ' · :${probe.port}';
+            if (probe.route == UpdateRoute.unavailable) {
+              messenger.showErrorToast(routeText);
+              return;
+            }
             if (probe.error case final error?) {
               messenger.showErrorToast('$routeText$cause$port · $error');
               return;
