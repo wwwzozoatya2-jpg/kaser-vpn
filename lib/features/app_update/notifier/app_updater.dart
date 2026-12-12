@@ -52,10 +52,23 @@ enum UpdateRoute { connection, direct }
 /// [progress] from 0 to 1; null while the size is not known yet. [route] and [port] say which way
 /// the attempt in flight is going, so the dialog can show it instead of leaving him to guess.
 class AppUpdaterDownloading extends AppUpdaterState {
-  const AppUpdaterDownloading(this.progress, {this.route, this.port});
+  const AppUpdaterDownloading(
+    this.progress, {
+    this.route,
+    this.port,
+    this.localPortClosed = false,
+    this.fellBack = false,
+  });
   final double? progress;
   final UpdateRoute? route;
   final int? port;
+
+  /// Nothing listens on [port]: in VPN mode the core does not open a local port unless the
+  /// local-proxy-in-vpn setting is on, so there is no tunnel route to take.
+  final bool localPortClosed;
+
+  /// The attempt before this one went through the connection and failed, so this one is direct.
+  final bool fellBack;
 }
 
 /// The installer runs; on desktop the app quits for it.
@@ -74,6 +87,16 @@ class AppUpdaterFailed extends AppUpdaterState {
   const AppUpdaterFailed(this.error);
   final Object error;
 }
+
+/// What a route test found: where it went, how much it got and how fast, or why it failed.
+typedef UpdateProbe = ({
+  UpdateRoute route,
+  int port,
+  bool localPortClosed,
+  int bytes,
+  Duration took,
+  Object? error,
+});
 
 /// Downloads the update for this install and starts its installer: the APK for the device, the
 /// Windows setup, the AppImage (which takes the running one's place), the Debian package or the
@@ -120,6 +143,60 @@ class AppUpdater extends _$AppUpdater with AppLogger {
       state = AppUpdaterFailed(error);
       return true;
     }
+  }
+
+  /// How much of the asset a route test fetches before it stops.
+  static const probeBytes = 2 * 1024 * 1024;
+
+  /// Fetches the first [probeBytes] of the file the update would download, through the same client and
+  /// the same route choice as [update], and reports where it went and how fast. Nothing is written to
+  /// disk, nothing is installed and the updater state is untouched: a route can be tested in seconds
+  /// instead of a whole 65 MB file, and it proves nothing about a route the real download would not take.
+  Future<UpdateProbe> probe(RemoteVersionEntity release) async {
+    final client = ref.read(httpClientProvider);
+    final kind = ref.read(installKindProvider);
+    final abis = kind == InstallKind.androidApk ? await _supportedAbis() : const <String>[];
+    final asset = kind.installsItself
+        ? kind.assetIn(release, abis: abis, arm64: Abi.current() == Abi.linuxArm64)
+        : null;
+    if (asset == null) {
+      return (
+        route: UpdateRoute.direct,
+        port: client.port,
+        localPortClosed: false,
+        bytes: 0,
+        took: Duration.zero,
+        error: StateError("this install has no downloadable file for the update"),
+      );
+    }
+    final portOpen = await client.isPortOpen('127.0.0.1', client.port);
+    final viaProxy = portOpen;
+    final route = viaProxy ? UpdateRoute.connection : UpdateRoute.direct;
+    loggy.debug(
+      "update probe: local port ${client.port} is ${portOpen ? 'open' : 'closed'}, "
+      "going ${viaProxy ? 'through the connection' : 'direct'}",
+    );
+    final watch = Stopwatch()..start();
+    var got = 0;
+    try {
+      final response = await _updateDio(viaProxy: viaProxy).get<ResponseBody>(
+        asset.url,
+        options: Options(
+          responseType: ResponseType.stream,
+          headers: {'Range': 'bytes=0-${probeBytes - 1}'},
+          validateStatus: (status) => status == 200 || status == 206,
+        ),
+      );
+      await for (final chunk in response.data!.stream) {
+        got += chunk.length;
+        if (got >= probeBytes) break;
+      }
+    } catch (error) {
+      watch.stop();
+      return (route: route, port: client.port, localPortClosed: !portOpen, bytes: got, took: watch.elapsed, error: error);
+    }
+    watch.stop();
+    return (route: route, port: client.port, localPortClosed: !portOpen, bytes: got, took: watch.elapsed, error: null);
   }
 
   void cancel() => _cancel?.cancel();
@@ -219,6 +296,7 @@ class AppUpdater extends _$AppUpdater with AppLogger {
     final total = asset.size;
     Object? lastError;
     var shown = -1.0;
+    var previousViaProxy = false;
     for (var attempt = 0; attempt < 8; attempt++) {
       var have = part.existsSync() ? await part.length() : 0;
       if (total > 0 && have > total) {
@@ -233,11 +311,19 @@ class AppUpdater extends _$AppUpdater with AppLogger {
       // port closed every attempt is direct instead of a try at nothing.
       final viaProxy = portOpen && attempt.isEven;
       final route = viaProxy ? UpdateRoute.connection : UpdateRoute.direct;
+      // a direct attempt after one through the connection failed is a fallback, not a choice
+      final fellBack = !viaProxy && previousViaProxy && attempt > 0;
       loggy.debug(
         "update attempt ${attempt + 1}: local port ${client.port} is ${portOpen ? 'open' : 'closed'}, "
-        "going ${viaProxy ? 'through the connection' : 'direct'}",
+        "going ${viaProxy ? 'through the connection' : 'direct'}${fellBack ? ' (fell back)' : ''}",
       );
-      state = AppUpdaterDownloading(total > 0 ? (have / total).clamp(0.0, 1.0) : null, route: route, port: client.port);
+      state = AppUpdaterDownloading(
+        total > 0 ? (have / total).clamp(0.0, 1.0) : null,
+        route: route,
+        port: client.port,
+        localPortClosed: !portOpen,
+        fellBack: fellBack,
+      );
       try {
         final response = await _updateDio(viaProxy: viaProxy).get<ResponseBody>(
           asset.url,
@@ -259,7 +345,13 @@ class AppUpdater extends _$AppUpdater with AppLogger {
             final progress = total > 0 ? (have / total).clamp(0.0, 1.0) : 0.0;
             if (total > 0 && progress - shown >= 0.005) {
               shown = progress;
-              state = AppUpdaterDownloading(progress, route: route, port: client.port);
+              state = AppUpdaterDownloading(
+                progress,
+                route: route,
+                port: client.port,
+                localPortClosed: !portOpen,
+                fellBack: fellBack,
+              );
             }
           }
         } finally {
@@ -275,6 +367,7 @@ class AppUpdater extends _$AppUpdater with AppLogger {
       } catch (error) {
         lastError = error;
       }
+      previousViaProxy = viaProxy;
       loggy.warning("update download attempt ${attempt + 1} failed", lastError);
       await Future<void>.delayed(Duration(seconds: min(2 * (attempt + 1), 10)));
     }
