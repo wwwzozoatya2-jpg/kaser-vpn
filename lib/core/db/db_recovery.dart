@@ -51,12 +51,20 @@ Future<DbSalvage> salvageDb(File file, {Directory? configsDir}) async {
 
   if (configsDir != null && await configsDir.exists()) {
     final known = profiles.map((e) => e.id.value).toSet();
-    final orphans = await configsDir
-        .list()
-        .where((e) => e is File && e.path.endsWith('.json') && !e.path.endsWith('.tmp.json'))
-        .map((e) => p.basenameWithoutExtension(e.path))
-        .where((id) => !known.contains(id))
-        .toList();
+    final ids = <String>[];
+    await for (final entity in configsDir.list()) {
+      if (entity is File) {
+        // a profile saved before it had a folder of its own
+        if (entity.path.endsWith('.json') && !entity.path.endsWith('.tmp.json')) {
+          ids.add(p.basenameWithoutExtension(entity.path));
+        }
+      } else if (entity is Directory) {
+        // one folder per profile: <configs>/<id>/<id>.json
+        final config = File(p.join(entity.path, '${p.basename(entity.path)}.json'));
+        if (await config.exists()) ids.add(p.basename(entity.path));
+      }
+    }
+    final orphans = ids.where((id) => !known.contains(id)).toList();
     orphans.sort();
     for (final (i, id) in orphans.indexed) {
       profiles.add(
