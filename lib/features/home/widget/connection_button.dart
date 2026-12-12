@@ -443,7 +443,24 @@ class _ConnectionButton extends HookWidget {
                       if (artwork case final face?)
                         Positioned.fill(
                           child: IgnorePointer(
-                            child: Image.asset(face, fit: BoxFit.contain),
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                Image.asset(face, fit: BoxFit.contain),
+                                // Kaser: the ring he drew stays exactly where it is; a light travels
+                                // round it once a minute and each node lights as it passes, so the
+                                // face reads as alive without moving one pixel of his artwork.
+                                if (look == _Look.connected || look == _Look.noProxies)
+                                  ValueListenableBuilder(
+                                    valueListenable: frame,
+                                    builder: (context, _, _) => CustomPaint(
+                                      painter: _RingSweepPainter(
+                                        phase: still || flowStill ? 0 : (now() % _RingSweepPainter.period) / _RingSweepPainter.period,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
                           ),
                         )
                       else
@@ -579,6 +596,73 @@ class _ConnectionButton extends HookWidget {
       ],
     );
   }
+}
+
+/// A light travelling round the ring he drew, and the node dots lighting as it passes.
+///
+/// Nothing of his artwork moves: the ring, the ticks, the nodes and the connector lines stay
+/// exactly where he put them, and this only adds a glow on top of them. The ring's radius, the
+/// node angles and the two colours are measured off his connected artwork (the orbit sits at
+/// 0.4356 of the canvas, nodes at 44, 134, 180, 224 and 314 degrees, teal on the left and cyan on
+/// the right), so the light runs along the ring rather than near it.
+class _RingSweepPainter extends CustomPainter {
+  const _RingSweepPainter({required this.phase});
+
+  /// Seconds for one turn round the ring: slow enough to read as alive, not as a spinner.
+  static const period = 60.0;
+
+  /// Where his orbit sits, as a share of the artwork's square.
+  static const _ring = .4356;
+
+  /// His node dots, in degrees, measured from the artwork.
+  static const _nodes = [44.0, 134.0, 180.0, 224.0, 314.0];
+
+  /// 0 at the start of a turn, 1 when it comes round.
+  final double phase;
+
+  static const _left = Color(0xFF2B8F7F);
+  static const _right = Color(0xFF26A0B0);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final centre = size.center(Offset.zero);
+    final radius = size.shortestSide * _ring;
+    final turn = phase * 2 * math.pi;
+    final rect = Rect.fromCircle(center: centre, radius: radius);
+
+    // the light itself: a short arc that fades in behind the head
+    final head = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = size.shortestSide * .013
+      ..maskFilter = MaskFilter.blur(BlurStyle.normal, size.shortestSide * .012)
+      ..shader = SweepGradient(
+        startAngle: turn - 1.1,
+        endAngle: turn,
+        colors: [_left.withValues(alpha: 0), _left.withValues(alpha: .75)],
+      ).createShader(rect);
+    canvas.drawArc(rect, turn - 1.1, 1.1, false, head);
+
+    // a node lights as the head goes past it, and dims again behind
+    for (final degrees in _nodes) {
+      final at = degrees * math.pi / 180;
+      var gap = at - turn;
+      gap = (gap + math.pi) % (2 * math.pi) - math.pi;
+      final lit = math.exp(-(gap * gap) / (2 * .22 * .22));
+      if (lit < .03) continue;
+      final dot = centre + Offset(math.cos(at), math.sin(at)) * radius;
+      canvas.drawCircle(
+        dot,
+        size.shortestSide * .034,
+        Paint()
+          ..color = _right.withValues(alpha: .5 * lit)
+          ..maskFilter = MaskFilter.blur(BlurStyle.normal, size.shortestSide * .018),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _RingSweepPainter old) => old.phase != phase;
 }
 
 /// The light's own clock and the traffic it shows, which go on only while the light moves.
