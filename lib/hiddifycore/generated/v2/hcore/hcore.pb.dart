@@ -25,77 +25,125 @@ class CoreInfoResponse extends $pb.GeneratedMessage {
     CoreStates? coreState,
     MessageType? messageType,
     $core.String? message,
+    $core.int? localProxyPort,
+    $core.bool? localProxyAuthRequired,
+    $core.bool? localProxyStatusSupported,
   }) {
-    final $result = create();
-    if (coreState != null) {
-      $result.coreState = coreState;
-    }
-    if (messageType != null) {
-      $result.messageType = messageType;
-    }
-    if (message != null) {
-      $result.message = message;
-    }
-    return $result;
+    final result = create();
+    if (coreState != null) result.coreState = coreState;
+    if (messageType != null) result.messageType = messageType;
+    if (message != null) result.message = message;
+    if (localProxyPort != null) result.localProxyPort = localProxyPort;
+    if (localProxyAuthRequired != null)
+      result.localProxyAuthRequired = localProxyAuthRequired;
+    if (localProxyStatusSupported != null)
+      result.localProxyStatusSupported = localProxyStatusSupported;
+    return result;
   }
-  CoreInfoResponse._() : super();
-  factory CoreInfoResponse.fromBuffer($core.List<$core.int> i, [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) => create()..mergeFromBuffer(i, r);
-  factory CoreInfoResponse.fromJson($core.String i, [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) => create()..mergeFromJson(i, r);
 
-  static final $pb.BuilderInfo _i = $pb.BuilderInfo(_omitMessageNames ? '' : 'CoreInfoResponse', package: const $pb.PackageName(_omitMessageNames ? '' : 'hcore'), createEmptyInstance: create)
-    ..e<CoreStates>(1, _omitFieldNames ? '' : 'coreState', $pb.PbFieldType.OE, defaultOrMaker: CoreStates.STOPPED, valueOf: CoreStates.valueOf, enumValues: CoreStates.values)
-    ..e<MessageType>(2, _omitFieldNames ? '' : 'messageType', $pb.PbFieldType.OE, defaultOrMaker: MessageType.EMPTY, valueOf: MessageType.valueOf, enumValues: MessageType.values)
+  CoreInfoResponse._();
+
+  factory CoreInfoResponse.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(data, registry);
+  factory CoreInfoResponse.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'CoreInfoResponse',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'hcore'),
+      createEmptyInstance: create)
+    ..e<CoreStates>(1, _omitFieldNames ? '' : 'coreState', $pb.PbFieldType.OE,
+        defaultOrMaker: CoreStates.STOPPED,
+        valueOf: CoreStates.valueOf,
+        enumValues: CoreStates.values)
+    ..e<MessageType>(
+        2, _omitFieldNames ? '' : 'messageType', $pb.PbFieldType.OE,
+        defaultOrMaker: MessageType.EMPTY,
+        valueOf: MessageType.valueOf,
+        enumValues: MessageType.values)
     ..aOS(3, _omitFieldNames ? '' : 'message')
-    ..hasRequiredFields = false
-  ;
+    ..a<$core.int>(
+        4, _omitFieldNames ? '' : 'localProxyPort', $pb.PbFieldType.OU3)
+    ..aOB(5, _omitFieldNames ? '' : 'localProxyAuthRequired')
+    ..aOB(6, _omitFieldNames ? '' : 'localProxyStatusSupported')
+    ..hasRequiredFields = false;
 
-  @$core.Deprecated(
-  'Using this can add significant overhead to your binary. '
-  'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
-  'Will be removed in next major version')
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
   CoreInfoResponse clone() => CoreInfoResponse()..mergeFromMessage(this);
-  @$core.Deprecated(
-  'Using this can add significant overhead to your binary. '
-  'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
-  'Will be removed in next major version')
-  CoreInfoResponse copyWith(void Function(CoreInfoResponse) updates) => super.copyWith((message) => updates(message as CoreInfoResponse)) as CoreInfoResponse;
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  CoreInfoResponse copyWith(void Function(CoreInfoResponse) updates) =>
+      super.copyWith((message) => updates(message as CoreInfoResponse))
+          as CoreInfoResponse;
 
+  @$core.override
   $pb.BuilderInfo get info_ => _i;
 
   @$core.pragma('dart2js:noInline')
   static CoreInfoResponse create() => CoreInfoResponse._();
+  @$core.override
   CoreInfoResponse createEmptyInstance() => create();
-  static $pb.PbList<CoreInfoResponse> createRepeated() => $pb.PbList<CoreInfoResponse>();
+  static $pb.PbList<CoreInfoResponse> createRepeated() =>
+      $pb.PbList<CoreInfoResponse>();
   @$core.pragma('dart2js:noInline')
-  static CoreInfoResponse getDefault() => _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<CoreInfoResponse>(create);
+  static CoreInfoResponse getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<CoreInfoResponse>(create);
   static CoreInfoResponse? _defaultInstance;
 
   @$pb.TagNumber(1)
   CoreStates get coreState => $_getN(0);
   @$pb.TagNumber(1)
-  set coreState(CoreStates v) { setField(1, v); }
+  set coreState(CoreStates value) => $_setField(1, value);
   @$pb.TagNumber(1)
   $core.bool hasCoreState() => $_has(0);
   @$pb.TagNumber(1)
-  void clearCoreState() => clearField(1);
+  void clearCoreState() => $_clearField(1);
 
   @$pb.TagNumber(2)
   MessageType get messageType => $_getN(1);
   @$pb.TagNumber(2)
-  set messageType(MessageType v) { setField(2, v); }
+  set messageType(MessageType value) => $_setField(2, value);
   @$pb.TagNumber(2)
   $core.bool hasMessageType() => $_has(1);
   @$pb.TagNumber(2)
-  void clearMessageType() => clearField(2);
+  void clearMessageType() => $_clearField(2);
 
   @$pb.TagNumber(3)
   $core.String get message => $_getSZ(2);
   @$pb.TagNumber(3)
-  set message($core.String v) { $_setString(2, v); }
+  set message($core.String value) => $_setString(2, value);
   @$pb.TagNumber(3)
   $core.bool hasMessage() => $_has(2);
   @$pb.TagNumber(3)
-  void clearMessage() => clearField(3);
+  void clearMessage() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $core.int get localProxyPort => $_getIZ(3);
+  @$pb.TagNumber(4)
+  set localProxyPort($core.int value) => $_setUnsignedInt32(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasLocalProxyPort() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearLocalProxyPort() => $_clearField(4);
+
+  @$pb.TagNumber(5)
+  $core.bool get localProxyAuthRequired => $_getBF(4);
+  @$pb.TagNumber(5)
+  set localProxyAuthRequired($core.bool value) => $_setBool(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasLocalProxyAuthRequired() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearLocalProxyAuthRequired() => $_clearField(5);
+
+  @$pb.TagNumber(6)
+  $core.bool get localProxyStatusSupported => $_getBF(5);
+  @$pb.TagNumber(6)
+  set localProxyStatusSupported($core.bool value) => $_setBool(5, value);
+  @$pb.TagNumber(6)
+  $core.bool hasLocalProxyStatusSupported() => $_has(5);
+  @$pb.TagNumber(6)
+  void clearLocalProxyStatusSupported() => $_clearField(6);
 }
 
 class StartRequest extends $pb.GeneratedMessage {
