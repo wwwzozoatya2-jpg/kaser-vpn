@@ -204,19 +204,45 @@ class ProfileParser with InfraLogger {
   /// retries, so a dead link fails in seconds. When both fail, the failure says why in the words of
   /// the one that tells the most (an answer from the server before a network problem), with what
   /// each one met as its detail.
+  ///
+  /// Three routes, each on a short leash, because a host that one route cannot reach is often fine on
+  /// another and a subscription update must not need the VPN turned off: the local port that carries
+  /// it through the running tunnel, then straight out over the phone's own network, then the core.
   Future<Map<String, dynamic>> _downloadOnce(String url, String tempFilePath, CancelToken token) async {
     final link = url.trim();
     final problems = <(DownloadProblem, int?)>[];
     final details = <String>[];
+    const routeTimeout = Duration(seconds: 12);
 
-    if (_coreFetch case final coreFetch?) {
+    Future<Map<String, dynamic>?> tryDirect() async {
       try {
-        final rs = await coreFetch(link, _httpClient.userAgent, cancel: token.whenCancel.then((_) {}));
-        if (DownloadProblem.ofCore(rs) case final problem?) {
-          final hasStatus = rs.error == FetchUrlError.FETCH_URL_ERROR_NONE;
-          problems.add((problem, hasStatus ? rs.statusCode : null));
-          details.add('core: ${hasStatus ? 'HTTP ${rs.statusCode}' : rs.errorDetail}');
-        } else {
+        final rs = await _httpClient.download(
+          link,
+          tempFilePath,
+          cancelToken: token,
+          retry: false,
+          directOnly: true,
+          timeout: routeTimeout,
+        );
+        return _flattenHeaders(rs.headers.map);
+      } on DioException catch (err) {
+        if (CancelToken.isCancel(err)) throw _cancelled;
+        problems.add((DownloadProblem.ofDio(err), err.response?.statusCode));
+        details.add('app direct: ${DownloadProblem.detailOfDio(err)}');
+        return null;
+      }
+    }
+
+    Future<Map<String, dynamic>?> tryCore() async {
+      if (_coreFetch case final coreFetch?) {
+        try {
+          final rs = await coreFetch(link, _httpClient.userAgent, cancel: token.whenCancel.then((_) {}));
+          if (DownloadProblem.ofCore(rs) case final problem?) {
+            final hasStatus = rs.error == FetchUrlError.FETCH_URL_ERROR_NONE;
+            problems.add((problem, hasStatus ? rs.statusCode : null));
+            details.add('core: ${hasStatus ? 'HTTP ${rs.statusCode}' : rs.errorDetail}');
+            return null;
+          }
           await File(tempFilePath).writeAsBytes(rs.body, flush: true);
           return _flattenHeaders({
             for (final header in rs.headers)
@@ -225,23 +251,47 @@ class ProfileParser with InfraLogger {
                   if (h.name == header.name) h.value,
               ],
           });
+        } catch (err) {
+          if (token.isCancelled) throw _cancelled;
+          // the core could not be asked: this says nothing about the server
+          details.add('core: unavailable');
+          loggy.debug('core download of the profile failed: $err');
+          return null;
         }
-      } catch (err) {
-        if (token.isCancelled) throw _cancelled;
-        // the core could not be asked: this says nothing about the server
-        details.add('core: unavailable');
-        loggy.debug('core download of the profile failed: $err');
       }
-      loggy.debug('core download of the profile failed, downloading it here: ${details.last}');
+      return null;
     }
 
-    try {
-      final rs = await _httpClient.download(link, tempFilePath, cancelToken: token, retry: false);
-      return _flattenHeaders(rs.headers.map);
-    } on DioException catch (err) {
-      if (CancelToken.isCancel(err)) throw _cancelled;
-      problems.add((DownloadProblem.ofDio(err), err.response?.statusCode));
-      details.add('app: ${DownloadProblem.detailOfDio(err)}');
+    Future<Map<String, dynamic>?> tryProxy() async {
+      try {
+        final rs = await _httpClient.download(
+          link,
+          tempFilePath,
+          cancelToken: token,
+          retry: false,
+          proxyOnly: true,
+          timeout: routeTimeout,
+        );
+        return _flattenHeaders(rs.headers.map);
+      } on DioException catch (err) {
+        if (CancelToken.isCancel(err)) throw _cancelled;
+        problems.add((DownloadProblem.ofDio(err), err.response?.statusCode));
+        details.add('app proxy: ${DownloadProblem.detailOfDio(err)}');
+        return null;
+      }
+    }
+
+    // The tunnel first, as Kaser Lab does: while the VPN runs, the local port carries the request the
+    // same way the connection does, which is the route that answers when a direct request is what the
+    // tunnel is swallowing. Then straight out over the phone's network, then the core. Each on a short
+    // leash, so a route that cannot reach the host does not hold the update for a minute.
+    for (final route in [tryProxy, tryDirect, tryCore]) {
+      final headers = await route();
+      if (headers != null) return headers;
+    }
+
+    if (problems.isEmpty) {
+      throw ProfileFailure.download(DownloadProblem.timeout);
     }
     final problem = DownloadProblem.mostTelling(problems.map((p) => p.$1));
     final statusCode = problems.firstWhere((p) => p.$1 == problem).$2;
