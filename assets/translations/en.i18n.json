@@ -982,6 +982,8 @@
       "changelog": "What's new",
       "updateNow": "Update now",
       "downloading": "Downloading…",
+      "noTunnelRoute": "The VPN is connected, but the updater has no download route.",
+      "openApkInBrowser": "Open APK in browser",
       "portClosed": "the local port is closed in VPN mode",
       "fellBack": "fell back to direct",
       "viaConnection": "through the connection",
