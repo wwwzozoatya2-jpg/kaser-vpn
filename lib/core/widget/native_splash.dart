@@ -1,62 +1,72 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_native_splash/flutter_native_splash.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:hiddify/utils/platform_utils.dart';
 
-const _light = Color(0xFFFBF8FF);
-const _dark = Color(0xFF121318);
+/// The launch art's own background colour, the colour of its top and bottom edges. The Android
+/// window behind Flutter uses the same one, so the handover from the system splash to Flutter's
+/// first frame is invisible: no white, no black, nothing moves.
+const _launchBackground = Color(0xFF010207);
 
-/// The native splash, the Hiddify logo on the app's background, from the tap until the app shows its first
-/// screen. Removed once: removing it twice fails an assertion.
+/// How long the launch art takes to fade into the app once the first screen is ready.
+const _fade = Duration(milliseconds: 280);
+
+/// The approved launch art: the emblem with the KASER VPN wordmark already in the image, so
+/// nothing is drawn over it. It fills the screen on every aspect ratio (cover: scaled to fill,
+/// centred, overflow cropped) and never stretches or letterboxes.
+const _art = 'assets/images/splash_final.png';
+
+/// The launch art, from the tap until the app's first screen is ready.
 ///
-/// Desktop has no native splash: the window is shown during bootstrap, long before the app's first screen,
-/// and held frames would leave it blank (white). There Flutter draws the splash itself, from the start, and
-/// keeps it over the app ([cover]) until [remove].
+/// Android holds its own window (a plain [_launchBackground]) until Flutter's first frame is
+/// painted; that frame is this art, so the system splash and the app's splash are the same
+/// colour and nothing jumps. The art then fades into the app.
 abstract final class NativeSplash {
   static bool _removed = false;
+  static bool _nativeRemoved = false;
   static final _showing = ValueNotifier(true);
 
-  static bool get _drawn => !kIsWeb && PlatformUtils.isDesktop;
-
-  /// Holds Flutter's first frame, so the native splash stays; on desktop, draws the splash.
+  /// Holds the system window until Flutter paints, and lets it go on the very first frame so the
+  /// art is on screen from then on. Removing it twice fails an assertion, hence [_nativeRemoved].
   static void preserve(WidgetsBinding binding) {
     if (kIsWeb) return;
-    if (_drawn) {
-      runApp(const _Splash());
+    if (PlatformUtils.isDesktop) {
+      // no system splash on desktop and the window is shown long before the app's first screen:
+      // draw the art from the start, so the window is never blank
+      runApp(const _EarlyLaunchArt());
       return;
     }
     FlutterNativeSplash.preserve(widgetsBinding: binding);
+    binding.addPostFrameCallback((_) => _removeNative());
   }
 
-  /// The app, under the splash while it is up (desktop).
-  static Widget cover(Widget app) => _drawn ? _SplashCover(child: app) : app;
+  /// Back to the launch state, for a test that runs more than one launch.
+  @visibleForTesting
+  static void resetForTest() {
+    _removed = false;
+    _nativeRemoved = true;
+    _showing.value = true;
+  }
 
-  /// Lets Flutter's frames through: the splash goes.
-  static void remove() {
-    if (kIsWeb || _removed) return;
-    _removed = true;
-    if (_drawn) {
-      _showing.value = false;
-      return;
-    }
+  static void _removeNative() {
+    if (kIsWeb || _nativeRemoved) return;
+    _nativeRemoved = true;
     FlutterNativeSplash.remove();
   }
-}
 
-class _Splash extends StatelessWidget {
-  const _Splash();
+  /// The app, under the launch art until [remove] fades it away.
+  static Widget cover(Widget app) => kIsWeb ? app : _SplashCover(child: app);
 
-  @override
-  Widget build(BuildContext context) {
-    final dark = View.of(context).platformDispatcher.platformBrightness == Brightness.dark;
-    return ColoredBox(
-      color: dark ? _dark : _light,
-      child: Center(child: Image.asset('assets/images/kaser_icon.png', width: 112, height: 112)),
-    );
+  /// Lets the app through: the art fades out, or goes at once when the system asks for less motion.
+  static void remove() {
+    _removeNative();
+    if (kIsWeb || _removed) return;
+    _removed = true;
+    _showing.value = false;
   }
 }
 
+/// The launch art, full bleed. Kept out of the tree once faded, so it costs nothing afterwards.
 class _SplashCover extends StatefulWidget {
   const _SplashCover({required this.child});
 
@@ -72,28 +82,63 @@ class _SplashCoverState extends State<_SplashCover> {
 
   @override
   Widget build(BuildContext context) {
-    if (_gone) return widget.child;
-    return Directionality(
-      textDirection: TextDirection.ltr,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          widget.child,
-          ValueListenableBuilder(
-            valueListenable: NativeSplash._showing,
-            builder: (context, showing, splash) => IgnorePointer(
-              ignoring: !showing,
-              child: AnimatedOpacity(
-                opacity: showing ? 1 : 0,
-                duration: const Duration(milliseconds: 200),
-                onEnd: () => setState(() => _gone = true),
-                child: splash,
+    // reduced motion: no fade at all, the art simply goes when the app is ready
+    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    return ValueListenableBuilder(
+      valueListenable: NativeSplash._showing,
+      builder: (context, showing, _) {
+        if (!showing && (_gone || reduceMotion)) return widget.child;
+        return Directionality(
+          textDirection: TextDirection.ltr,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              widget.child,
+              IgnorePointer(
+                ignoring: !showing,
+                child: AnimatedOpacity(
+                  opacity: showing ? 1 : 0,
+                  duration: reduceMotion ? Duration.zero : _fade,
+                  curve: Curves.easeOut,
+                  onEnd: () {
+                    if (!NativeSplash._showing.value && !_gone) setState(() => _gone = true);
+                  },
+                  child: const LaunchArt(),
+                ),
               ),
-            ),
-            child: const _Splash(),
+            ],
           ),
-        ],
+        );
+      },
+    );
+  }
+}
+
+/// The art itself: scaled to fill, centred, overflow cropped.
+class LaunchArt extends StatelessWidget {
+  const LaunchArt({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return const ColoredBox(
+      color: _launchBackground,
+      child: SizedBox.expand(
+        child: Image(
+          image: AssetImage(_art),
+          fit: BoxFit.cover,
+          alignment: Alignment.center,
+          filterQuality: FilterQuality.medium,
+          gaplessPlayback: true,
+        ),
       ),
     );
   }
+}
+
+/// Desktop's stand-in for the system splash: the art, before the app is built.
+class _EarlyLaunchArt extends StatelessWidget {
+  const _EarlyLaunchArt();
+
+  @override
+  Widget build(BuildContext context) => const Directionality(textDirection: TextDirection.ltr, child: LaunchArt());
 }
