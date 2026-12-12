@@ -1,8 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The Kaser VPN shield on the app's background. LaunchTheme and NormalTheme both use it, so the
-     logo stays from the tap until Flutter's first frame covers it: a slow device or an Android TV
-     showed a black window while the engine loaded and the app started. -->
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:drawable="@color/splash_background" />
-    <item android:gravity="center" android:drawable="@drawable/splash" />
-</layer-list>
+<!-- The launch art's own background colour, from the tap until Flutter's first frame draws the art
+     over it. A bitmap here would be stretched to the screen's aspect (Android has no "cover" for a
+     window background), and the art is drawn by Flutter instead, where cover is exact. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="@color/splash_background" />
+</shape>
