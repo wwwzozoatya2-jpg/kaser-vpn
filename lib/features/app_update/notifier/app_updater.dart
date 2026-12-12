@@ -1,18 +1,24 @@
 import 'dart:ffi' show Abi;
 import 'dart:io';
+import 'dart:math' show min;
 
 import 'package:crypto/crypto.dart';
-import 'dart:math' show min;
 
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:grpc/grpc.dart';
 import 'package:hiddify/core/app_info/app_info_provider.dart';
 import 'package:hiddify/core/http_client/http_client_provider.dart';
 import 'package:hiddify/features/app_update/model/install_kind.dart';
 import 'package:hiddify/features/app_update/model/remote_version_entity.dart';
+import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/features/window/notifier/window_notifier.dart';
+import 'package:hiddify/hiddifycore/generated/v2/hcommon/common.pb.dart';
+import 'package:hiddify/hiddifycore/generated/v2/hcore/hcore.pb.dart';
+import 'package:hiddify/hiddifycore/hiddify_core_service_provider.dart';
+import 'package:hiddify/singbox/model/core_status.dart';
 import 'package:hiddify/utils/utils.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:path/path.dart' as p;
@@ -47,7 +53,9 @@ class AppUpdaterIdle extends AppUpdaterState {
 
 /// Which way the current download attempt goes: through the running tunnel's local port, so the
 /// update rides the connection he is paying for, or straight out when that port is closed.
-enum UpdateRoute { connection, direct }
+enum UpdateRoute { connection, direct, unavailable }
+
+typedef _DownloadRoute = ({UpdateRoute kind, int? port, String? password});
 
 /// [progress] from 0 to 1; null while the size is not known yet. [route] and [port] say which way
 /// the attempt in flight is going, so the dialog can show it instead of leaving him to guess.
@@ -71,6 +79,16 @@ class AppUpdaterDownloading extends AppUpdaterState {
   final bool fellBack;
 }
 
+/// The tunnel is active but has no verified download route. No direct request was made.
+class AppUpdaterNoTunnelRoute extends AppUpdaterState {
+  const AppUpdaterNoTunnelRoute(this.apkUrl);
+  final String apkUrl;
+}
+
+class _NoTunnelRoute implements Exception {
+  const _NoTunnelRoute();
+}
+
 /// The installer runs; on desktop the app quits for it.
 class AppUpdaterInstalling extends AppUpdaterState {
   const AppUpdaterInstalling();
@@ -89,14 +107,7 @@ class AppUpdaterFailed extends AppUpdaterState {
 }
 
 /// What a route test found: where it went, how much it got and how fast, or why it failed.
-typedef UpdateProbe = ({
-  UpdateRoute route,
-  int port,
-  bool localPortClosed,
-  int bytes,
-  Duration took,
-  Object? error,
-});
+typedef UpdateProbe = ({UpdateRoute route, int? port, bool localPortClosed, int bytes, Duration took, Object? error});
 
 /// Downloads the update for this install and starts its installer: the APK for the device, the
 /// Windows setup, the AppImage (which takes the running one's place), the Debian package or the
@@ -134,6 +145,9 @@ class AppUpdater extends _$AppUpdater with AppLogger {
       state = const AppUpdaterInstalling();
       await _install(kind, file);
       return true;
+    } on _NoTunnelRoute {
+      state = AppUpdaterNoTunnelRoute(asset.url);
+      return true;
     } catch (error, stackTrace) {
       if (error is DioException && CancelToken.isCancel(error)) {
         state = const AppUpdaterIdle();
@@ -169,17 +183,23 @@ class AppUpdater extends _$AppUpdater with AppLogger {
         error: StateError("this install has no downloadable file for the update"),
       );
     }
-    final portOpen = await client.isPortOpen('127.0.0.1', client.port);
-    final viaProxy = portOpen;
-    final route = viaProxy ? UpdateRoute.connection : UpdateRoute.direct;
-    loggy.debug(
-      "update probe: local port ${client.port} is ${portOpen ? 'open' : 'closed'}, "
-      "going ${viaProxy ? 'through the connection' : 'direct'}",
-    );
+    final selected = await _route(attempt: 0);
+    final route = selected.kind;
+    if (route == UpdateRoute.unavailable) {
+      return (
+        route: route,
+        port: selected.port,
+        localPortClosed: true,
+        bytes: 0,
+        took: Duration.zero,
+        error: const _NoTunnelRoute(),
+      );
+    }
+    loggy.debug('update probe: ${route.name}${selected.port == null ? '' : ' :${selected.port}'}');
     final watch = Stopwatch()..start();
     var got = 0;
     try {
-      final response = await _updateDio(viaProxy: viaProxy).get<ResponseBody>(
+      final response = await _updateDio(selected).get<ResponseBody>(
         asset.url,
         options: Options(
           responseType: ResponseType.stream,
@@ -193,10 +213,10 @@ class AppUpdater extends _$AppUpdater with AppLogger {
       }
     } catch (error) {
       watch.stop();
-      return (route: route, port: client.port, localPortClosed: !portOpen, bytes: got, took: watch.elapsed, error: error);
+      return (route: route, port: selected.port, localPortClosed: false, bytes: got, took: watch.elapsed, error: error);
     }
     watch.stop();
-    return (route: route, port: client.port, localPortClosed: !portOpen, bytes: got, took: watch.elapsed, error: null);
+    return (route: route, port: selected.port, localPortClosed: false, bytes: got, took: watch.elapsed, error: null);
   }
 
   void cancel() => _cancel?.cancel();
@@ -267,26 +287,76 @@ class AppUpdater extends _$AppUpdater with AppLogger {
     throw StateError('${asset.name}: SHA-256 verification failed; the update was not installed.');
   }
 
-  /// One Dio per attempt: a longer stall limit than the app's other requests, and the first attempt
-  /// through the app's local port while the session is up, so the update rides the connection he is
-  /// paying for; the attempts after it go straight out, in case the node cannot reach GitHub.
-  Dio _updateDio({required bool viaProxy}) {
+  /// Android has a separate VPN service and deliberately excludes this app from its TUN.
+  /// Treat an unknown or changing session as unavailable rather than bypassing it.
+  Future<_DownloadRoute> _route({required int attempt}) async {
     final client = ref.read(httpClientProvider);
+    if (!Platform.isAndroid) {
+      final open = await client.isPortOpen('127.0.0.1', client.port);
+      return open && attempt.isEven
+          ? (kind: UpdateRoute.connection, port: client.port, password: client.secret)
+          : (kind: UpdateRoute.direct, port: client.port, password: null);
+    }
+    final service = ref.read(hiddifyCoreServiceProvider);
+    const unavailable = (kind: UpdateRoute.unavailable, port: null, password: null);
+    final status = service.statusController.valueOrNull;
+    if (status is CoreStopped) return (kind: UpdateRoute.direct, port: null, password: null);
+    if (status is! CoreStarted &&
+        status is! CoreWaiting &&
+        status is! CoreNoAvailableProxies &&
+        status is! CoreHotReloading) {
+      return unavailable;
+    }
+    try {
+      final report = await service.core.bgClient
+          .coreInfoListener(Empty(), options: CallOptions(timeout: const Duration(seconds: 2)))
+          .first;
+      final valid =
+          report.localProxyStatusSupported &&
+          report.localProxyPort > 0 &&
+          report.localProxyPort <= 65535 &&
+          (report.coreState == CoreStates.STARTED ||
+              report.coreState == CoreStates.WAITING ||
+              report.coreState == CoreStates.NO_AVAILABLE_PROXIES ||
+              report.coreState == CoreStates.HOT_RELOADING);
+      if (!valid) return unavailable;
+      final password = report.localProxyAuthRequired ? ref.read(ConfigOptions.lanSharingPassword) : null;
+      if (password != null && password.isEmpty) return unavailable;
+      return (kind: UpdateRoute.connection, port: report.localProxyPort, password: password);
+    } catch (error) {
+      loggy.debug('update core proxy status unavailable: ${error.runtimeType}');
+      return unavailable;
+    }
+  }
+
+  Dio _updateDio(_DownloadRoute route) {
     final dio = Dio(
       BaseOptions(
         connectTimeout: const Duration(seconds: 20),
         receiveTimeout: const Duration(seconds: 60),
-        headers: {'User-Agent': client.userAgent},
+        headers: {'User-Agent': ref.read(httpClientProvider).userAgent},
       ),
     );
-    if (viaProxy) {
-      final port = client.port;
-      final secret = client.secret;
-      dio.httpClientAdapter = IOHttpClientAdapter(
-        createHttpClient: () => HttpClient()
-          ..findProxy = (_) => secret.isEmpty ? 'PROXY localhost:$port; DIRECT' : 'PROXY hiddify:$secret@localhost:$port; DIRECT',
-      );
-    }
+    dio.httpClientAdapter = IOHttpClientAdapter(
+      createHttpClient: () {
+        final http = HttpClient();
+        if (route.kind == UpdateRoute.connection) {
+          final port = route.port!;
+          const host = '127.0.0.1';
+          final proxy = 'PROXY $host:$port';
+          http.findProxy = (_) => Platform.isAndroid ? proxy : '$proxy; DIRECT';
+          if (route.password case final password? when password.isNotEmpty) {
+            http.authenticateProxy = (host, port, scheme, realm) async {
+              http.addProxyCredentials(host, port, realm ?? '', HttpClientBasicCredentials('hiddify', password));
+              return true;
+            };
+          }
+        } else {
+          http.findProxy = (_) => 'DIRECT';
+        }
+        return http;
+      },
+    );
     return dio;
   }
 
@@ -304,28 +374,26 @@ class AppUpdater extends _$AppUpdater with AppLogger {
         have = 0;
       }
       if (total > 0 && have == total) return;
-      final client = ref.read(httpClientProvider);
-      final portOpen = await client.isPortOpen('127.0.0.1', client.port);
-      // Through the tunnel first, then straight out: the update rides the connection he is paying for,
-      // and a node that cannot reach GitHub still lets him update on the next attempt. With the local
-      // port closed every attempt is direct instead of a try at nothing.
-      final viaProxy = portOpen && attempt.isEven;
-      final route = viaProxy ? UpdateRoute.connection : UpdateRoute.direct;
-      // a direct attempt after one through the connection failed is a fallback, not a choice
+      final selected = await _route(attempt: attempt);
+      final route = selected.kind;
+      if (route == UpdateRoute.unavailable) {
+        loggy.debug('update: tunnel active or changing, no verified download route');
+        throw const _NoTunnelRoute();
+      }
+      final viaProxy = route == UpdateRoute.connection;
       final fellBack = !viaProxy && previousViaProxy && attempt > 0;
       loggy.debug(
-        "update attempt ${attempt + 1}: local port ${client.port} is ${portOpen ? 'open' : 'closed'}, "
-        "going ${viaProxy ? 'through the connection' : 'direct'}${fellBack ? ' (fell back)' : ''}",
+        'update attempt ${attempt + 1}: ${route.name}${selected.port == null ? '' : ' :${selected.port}'}'
+        '${fellBack ? ' (fell back)' : ''}',
       );
       state = AppUpdaterDownloading(
         total > 0 ? (have / total).clamp(0.0, 1.0) : null,
         route: route,
-        port: client.port,
-        localPortClosed: !portOpen,
+        port: selected.port,
         fellBack: fellBack,
       );
       try {
-        final response = await _updateDio(viaProxy: viaProxy).get<ResponseBody>(
+        final response = await _updateDio(selected).get<ResponseBody>(
           asset.url,
           cancelToken: _cancel,
           options: Options(
@@ -345,13 +413,7 @@ class AppUpdater extends _$AppUpdater with AppLogger {
             final progress = total > 0 ? (have / total).clamp(0.0, 1.0) : 0.0;
             if (total > 0 && progress - shown >= 0.005) {
               shown = progress;
-              state = AppUpdaterDownloading(
-                progress,
-                route: route,
-                port: client.port,
-                localPortClosed: !portOpen,
-                fellBack: fellBack,
-              );
+              state = AppUpdaterDownloading(progress, route: route, port: selected.port, fellBack: fellBack);
             }
           }
         } finally {
