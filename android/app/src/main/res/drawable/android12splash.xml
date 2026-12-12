@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<bitmap xmlns:android="http://schemas.android.com/apk/res/android"
-    android:src="@drawable/kaser_splash12"
-    android:gravity="fill" />
+<!-- The Android 12 splash draws a background colour and an icon; it cannot draw a full-bleed
+     image. The background is the art's own edge colour and the icon is empty, so the system splash
+     is the art's colour and the art itself arrives on Flutter's first frame without anything
+     jumping. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="@android:color/transparent" />
+</shape>
