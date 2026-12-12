@@ -138,22 +138,34 @@ class DioHttpClient with InfraLogger {
     String? userAgent,
     ({String username, String password})? credentials,
     bool proxyOnly = false,
+    // straight out over the network the phone is on, never through the local port
+    bool directOnly = false,
+    // the route this attempt may use before the next one gets its turn
+    Duration? timeout,
     ProgressCallback? onReceiveProgress,
     // false: one attempt, so a failure is reported at once
     bool retry = true,
   }) async {
-    final mode = proxyOnly
+    final mode = directOnly
+        ? "direct"
+        : proxyOnly
         ? "proxy"
         : await isPortOpen("127.0.0.1", port)
         ? "both"
         : "direct";
     final dio = _dio[mode]!;
+    final options = _options(url, userAgent: userAgent, credentials: credentials)..disableRetry = !retry;
+    if (timeout != null) {
+      options.connectTimeout = timeout;
+      options.sendTimeout = timeout;
+      options.receiveTimeout = timeout;
+    }
     return dio.download(
       url,
       path,
       cancelToken: cancelToken,
       onReceiveProgress: onReceiveProgress,
-      options: _options(url, userAgent: userAgent, credentials: credentials)..disableRetry = !retry,
+      options: options,
     );
   }
 
