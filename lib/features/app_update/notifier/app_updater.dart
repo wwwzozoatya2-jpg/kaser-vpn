@@ -183,8 +183,9 @@ class AppUpdater extends _$AppUpdater with AppLogger {
     throw StateError('${asset.name}: SHA-256 verification failed; the update was not installed.');
   }
 
-  /// One Dio per attempt: a longer stall limit than the app's other requests, and every other
-  /// attempt through the app's local port when it is open, in case one path is the broken one.
+  /// One Dio per attempt: a longer stall limit than the app's other requests, and the first attempt
+  /// through the app's local port while the session is up, so the update rides the connection he is
+  /// paying for; the attempts after it go straight out, in case the node cannot reach GitHub.
   Dio _updateDio({required bool viaProxy}) {
     final client = ref.read(httpClientProvider);
     final dio = Dio(
@@ -218,7 +219,12 @@ class AppUpdater extends _$AppUpdater with AppLogger {
         have = 0;
       }
       if (total > 0 && have == total) return;
-      final viaProxy = attempt.isOdd && await ref.read(httpClientProvider).isPortOpen('127.0.0.1', ref.read(httpClientProvider).port);
+      final client = ref.read(httpClientProvider);
+      final portOpen = await client.isPortOpen('127.0.0.1', client.port);
+      // Through the tunnel first, then straight out: the update rides the connection he is paying for,
+      // and a node that cannot reach GitHub still lets him update on the next attempt. With the local
+      // port closed every attempt is direct instead of a try at nothing.
+      final viaProxy = portOpen && attempt.isEven;
       try {
         final response = await _updateDio(viaProxy: viaProxy).get<ResponseBody>(
           asset.url,
