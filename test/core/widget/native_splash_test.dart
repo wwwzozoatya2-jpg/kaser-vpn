@@ -2,56 +2,93 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hiddify/core/widget/native_splash.dart';
 
+Widget _app(Widget child, {bool reduceMotion = false}) => MediaQuery(
+  data: MediaQueryData(disableAnimations: reduceMotion),
+  child: Directionality(textDirection: TextDirection.ltr, child: child),
+);
+
 void main() {
   setUp(NativeSplash.resetForTest);
 
-  testWidgets('the art fills a tall screen and shows whole on a wide one', (tester) async {
-    // a phone: taller than the art, so it fills and crops the sides, never stretches
+  testWidgets('the art fills a phone screen', (tester) async {
     await tester.binding.setSurfaceSize(const Size(360, 800));
-    await tester.pumpWidget(const MediaQuery(data: MediaQueryData(), child: LaunchArt()));
-    expect(tester.widget<Image>(find.byType(Image)).fit, BoxFit.cover);
-    expect(tester.widget<Image>(find.byType(Image)).alignment, Alignment.center);
-    expect(tester.getSize(find.byType(LaunchArt)), const Size(360, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(_app(const LaunchArt()));
 
-    // a tablet held sideways: filling it would cut the head and lose the wordmark, so the whole
-    // art is shown, centred, on its own background
-    await tester.binding.setSurfaceSize(const Size(1280, 800));
-    await tester.pumpWidget(const MediaQuery(data: MediaQueryData(), child: LaunchArt()));
-    expect(tester.widget<Image>(find.byType(Image)).fit, BoxFit.contain);
-    expect(tester.getSize(find.byType(LaunchArt)), const Size(1280, 800));
-    await tester.binding.setSurfaceSize(null);
+    expect(tester.getSize(find.byType(LaunchArt)), const Size(360, 800));
+    expect(tester.widget<Image>(find.byType(Image)).fit, BoxFit.cover);
   });
 
-  testWidgets('the app is under the art until it is ready, then fades in 280 ms', (tester) async {
-    await tester.pumpWidget(const MediaQuery(data: MediaQueryData(), child: _App()));
+  testWidgets('a screen wider than the art shows all of it', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(_app(const LaunchArt()));
+
+    expect(tester.getSize(find.byType(LaunchArt)), const Size(1280, 800));
+    expect(tester.widget<Image>(find.byType(Image)).fit, BoxFit.contain);
+  });
+
+  testWidgets('the art covers the app until it is removed', (tester) async {
+    NativeSplash.minOnScreen = Duration.zero;
+    await tester.pumpWidget(_app(NativeSplash.cover(const SizedBox.expand())));
+
     expect(find.byType(LaunchArt), findsOneWidget);
-    expect(find.text('app'), findsOneWidget);
+  });
+
+  testWidgets('the art does not go before it has had its moment', (tester) async {
+    await tester.pumpWidget(_app(NativeSplash.cover(const SizedBox.expand())));
+
+    // the first screen is ready straight away: the art still stays for its floor
     NativeSplash.remove();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.byType(LaunchArt), findsOneWidget, reason: 'held through the first 200 ms');
+
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byType(LaunchArt), findsOneWidget, reason: 'still fading at 500 ms');
+
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    expect(find.byType(LaunchArt), findsNothing, reason: 'out of the tree once faded');
+  });
+
+  testWidgets('the fade takes the art out of the tree when it ends', (tester) async {
+    NativeSplash.minOnScreen = Duration.zero;
+    await tester.pumpWidget(_app(NativeSplash.cover(const SizedBox.expand())));
+
+    NativeSplash.remove();
+    // the frame that starts the fade, then the fade itself
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 140));
     expect(find.byType(LaunchArt), findsOneWidget, reason: 'still fading halfway through 280 ms');
-    await tester.pumpAndSettle();
+
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump();
     expect(find.byType(LaunchArt), findsNothing, reason: 'out of the tree once faded');
-    expect(find.text('app'), findsOneWidget);
   });
 
-  testWidgets('reduced motion: the art goes with no fade at all', (tester) async {
-    await tester.pumpWidget(
-      const MediaQuery(data: MediaQueryData(disableAnimations: true), child: _App()),
-    );
+  testWidgets('reduced motion takes the art away at once', (tester) async {
+    NativeSplash.minOnScreen = Duration.zero;
+    await tester.pumpWidget(_app(NativeSplash.cover(const SizedBox.expand()), reduceMotion: true));
+
     expect(find.byType(LaunchArt), findsOneWidget);
     NativeSplash.remove();
     await tester.pump();
+
     expect(find.byType(LaunchArt), findsNothing, reason: 'no fade to watch');
-    expect(find.text('app'), findsOneWidget);
   });
-}
 
-class _App extends StatelessWidget {
-  const _App();
+  testWidgets('the app is under the art and takes the screen back afterwards', (tester) async {
+    NativeSplash.minOnScreen = Duration.zero;
+    const key = Key('app');
+    await tester.pumpWidget(_app(NativeSplash.cover(const SizedBox.expand(key: key))));
 
-  @override
-  Widget build(BuildContext context) => NativeSplash.cover(
-    const Directionality(textDirection: TextDirection.ltr, child: Text('app')),
-  );
+    expect(find.byKey(key), findsOneWidget);
+    NativeSplash.remove();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
+
+    expect(find.byKey(key), findsOneWidget);
+    expect(find.byType(LaunchArt), findsNothing);
+  });
 }
