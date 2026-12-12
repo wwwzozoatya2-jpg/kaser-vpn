@@ -11,6 +11,7 @@ import 'package:flutter/widgets.dart';
 import 'package:grpc/grpc.dart';
 import 'package:hiddify/core/app_info/app_info_provider.dart';
 import 'package:hiddify/core/http_client/http_client_provider.dart';
+import 'package:hiddify/core/preferences/general_preferences.dart';
 import 'package:hiddify/features/app_update/model/install_kind.dart';
 import 'package:hiddify/features/app_update/model/remote_version_entity.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
@@ -47,7 +48,7 @@ Future<int> _sizeOf(Iterable<FileSystemEntity> entities) async {
       if (entity is File) {
         total += await entity.length();
       } else if (entity is Directory) {
-        total += await _sizeOf(entity.list(recursive: true, followLinks: false));
+        total += await _sizeOf(await entity.list(recursive: true, followLinks: false).toList());
       }
     } catch (_) {
       // a file that vanished or can not be read is not counted
