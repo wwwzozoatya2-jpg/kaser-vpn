@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -27,15 +28,7 @@ import 'package:hiddify/features/stats/notifier/stats_notifier.dart';
 import 'package:hiddify/gen/assets.gen.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-/// His artwork for the two states he designed, drawn at the button's own size.
-///
-/// The connected face comes as two layers he made: the disc with its glow, and the thin orbit ring
-/// with its tick marks, node dots and connector lines. The disc stays still and his ring turns over
-/// it, so nothing is cut and nothing is redrawn.
-const _artDisc = 'assets/images/connect_disc.webp';
-const _artRing = 'assets/images/connect_ring.webp';
 const _artDisconnected = 'assets/images/connect_disconnected.webp';
-const _artConnecting = 'assets/images/connect_connecting.webp';
 
 /// One turn of his ring round the disc: slow enough to read as alive, not as a spinner.
 const _turnSeconds = 60.0;
@@ -106,6 +99,20 @@ class ConnectionButton extends HookConsumerWidget {
 
     const buttonTheme = ConnectionButtonTheme.light;
     final today = DateTime.now();
+    // Waiting can be emitted during startup or again while a live tunnel checks a proxy.
+    final wasConnected = useRef(false);
+    switch (look) {
+      case _Look.connected || _Look.noProxies:
+        wasConnected.value = true;
+      case _Look.connecting || _Look.disconnected || _Look.disconnecting || _Look.failed:
+        wasConnected.value = false;
+      case _Look.loading || _Look.waiting || _Look.hotReloading:
+        break;
+    }
+    final showConnectionArtwork = switch (look) {
+      _Look.connecting || _Look.waiting || _Look.noProxies || _Look.hotReloading || _Look.connected => true,
+      _ => false,
+    };
     final button = _ConnectionButton(
       look: look,
       onTap: onTap,
@@ -157,16 +164,8 @@ class ConnectionButton extends HookConsumerWidget {
         _ => Assets.images.disconnectNorouz,
       },
       useImage: today.day >= 19 && today.day <= 23 && today.month == 3,
-      // Kaser: the two faces he designed, one per connection state. The rest of the looks keep the
-      // drawn button: the light on it is what says connecting, and amber or blue what says the
-      // tunnel is up but the check is not answering.
-      artwork: switch (look) {
-        _Look.disconnected => _artDisconnected,
-        _Look.connecting => _artConnecting,
-        _ => null,
-      },
-      // his ring turns over his disc while the tunnel is up; the states that are up but not
-      // answering keep the drawn button, whose colour says what is wrong
+      showConnectionArtwork: showConnectionArtwork,
+      showConnected: wasConnected.value,
       spin: look == _Look.connected && !degraded && !hopPending,
       // reduce animations stills only the light flowing round the button while connected; the
       // radar, the connecting and disconnecting waves keep moving. The system's reduce motion
@@ -256,7 +255,8 @@ class _ConnectionButton extends HookWidget {
     required this.buttonColor,
     required this.image,
     required this.useImage,
-    required this.artwork,
+    required this.showConnectionArtwork,
+    required this.showConnected,
     required this.spin,
     required this.reduceFlow,
   });
@@ -289,8 +289,8 @@ class _ConnectionButton extends HookWidget {
   final AssetGenImage image;
   final bool useImage;
 
-  /// The face he drew for this state; null for the looks that keep the drawn button.
-  final String? artwork;
+  final bool showConnectionArtwork;
+  final bool showConnected;
 
   /// His ring turns over his disc: the connected face, built from his two layers.
   final bool spin;
@@ -454,86 +454,77 @@ class _ConnectionButton extends HookWidget {
                     fit: StackFit.expand,
                     clipBehavior: Clip.none,
                     children: [
-                      // his artwork covers the face and its light in the two states he designed; the
-                      // other looks keep the drawn button and the light that says what it is doing
-                      if (spin)
-                        Positioned.fill(
-                          child: IgnorePointer(
-                            child: Stack(
-                              fit: StackFit.expand,
-                              children: [
-                                // his disc, still, with the stars showing through it
-                                Image.asset(_artDisc, fit: BoxFit.contain),
-                                // his own ring, ticks, nodes and connector lines, turning over it
-                                ValueListenableBuilder(
-                                  valueListenable: frame,
-                                  builder: (context, _, _) => Transform.rotate(
-                                    angle: still || flowStill
-                                        ? 0
-                                        : (now() % _turnSeconds) / _turnSeconds * 2 * math.pi,
-                                    child: Image.asset(_artRing, fit: BoxFit.contain),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        )
-                      else if (artwork case final face?)
-                        Positioned.fill(
-                          child: IgnorePointer(
-                            child: Image.asset(face, fit: BoxFit.contain),
-                          ),
-                        )
-                      else
-                        Positioned(
-                        left: -_glow,
-                        top: -_glow,
-                        right: -_glow,
-                        bottom: -_glow,
+                      // Keep image streams mounted even before a tap, so the start path has no
+                      // drawn placeholder and both connected layers can switch in one frame.
+                      Positioned.fill(
                         child: IgnorePointer(
-                          child: RepaintBoundary(
-                            child: ValueListenableBuilder(
-                              valueListenable: frame,
-                              builder: (context, _, _) {
-                                final c = change.value;
-                                // What the frame shows is worked out here, for the moment it is
-                                // drawn at, not for the moment the timer asked for it: the two
-                                // are up to a screen refresh apart, by a different part of one
-                                // each time, and the motion went on unevenly.
-                                final at = now();
-                                if (moving) {
-                                  light.advance(at, target, flowing: c.look != EclipseLook.idle || at - c.at <= 1);
-                                } else {
-                                  light.pause();
-                                }
-                                return CustomPaint(
-                                  isComplex: true,
-                                  // a light that stands still is kept as it was drawn
-                                  willChange: moving,
-                                  painter: EclipseButtonPainter(
-                                    frame: EclipseFrame(
-                                      look: c.look,
-                                      previous: c.previous,
-                                      since: still ? 10 : at - c.at,
-                                      time: light.time,
-                                      color: c.color,
-                                      previousColor: c.previousColor,
-                                    ),
-                                    radius: _size / 2,
-                                    // in steps, so it repaints only when the traffic changes a lot
-                                    traffic: still || flowStill ? _stepped(target) : light.traffic,
-                                    dark: theme.brightness == Brightness.dark,
-                                    drawLogo: !useImage,
-                                    logoOpacity: look == _Look.loading ? .38 : 1,
-                                    pixelRatio: MediaQuery.devicePixelRatioOf(context),
-                                    simple: still || flowStill,
-                                  ),
-                                );
-                              },
+                          child: Offstage(
+                            offstage: !showConnectionArtwork,
+                            child: ConnectionArtwork(
+                              connected: showConnected,
+                              frame: frame,
+                              angle: () =>
+                                  still || flowStill || !spin ? 0 : (now() % _turnSeconds) / _turnSeconds * 2 * math.pi,
                             ),
                           ),
                         ),
                       ),
+                      if (look == _Look.disconnected)
+                        const Positioned.fill(
+                          child: IgnorePointer(
+                            child: Image(image: AssetImage(_artDisconnected), fit: BoxFit.contain),
+                          ),
+                        )
+                      else if (!showConnectionArtwork)
+                        Positioned(
+                          left: -_glow,
+                          top: -_glow,
+                          right: -_glow,
+                          bottom: -_glow,
+                          child: IgnorePointer(
+                            child: RepaintBoundary(
+                              child: ValueListenableBuilder(
+                                valueListenable: frame,
+                                builder: (context, _, _) {
+                                  final c = change.value;
+                                  // What the frame shows is worked out here, for the moment it is
+                                  // drawn at, not for the moment the timer asked for it: the two
+                                  // are up to a screen refresh apart, by a different part of one
+                                  // each time, and the motion went on unevenly.
+                                  final at = now();
+                                  if (moving) {
+                                    light.advance(at, target, flowing: c.look != EclipseLook.idle || at - c.at <= 1);
+                                  } else {
+                                    light.pause();
+                                  }
+                                  return CustomPaint(
+                                    isComplex: true,
+                                    // a light that stands still is kept as it was drawn
+                                    willChange: moving,
+                                    painter: EclipseButtonPainter(
+                                      frame: EclipseFrame(
+                                        look: c.look,
+                                        previous: c.previous,
+                                        since: still ? 10 : at - c.at,
+                                        time: light.time,
+                                        color: c.color,
+                                        previousColor: c.previousColor,
+                                      ),
+                                      radius: _size / 2,
+                                      // in steps, so it repaints only when the traffic changes a lot
+                                      traffic: still || flowStill ? _stepped(target) : light.traffic,
+                                      dark: theme.brightness == Brightness.dark,
+                                      drawLogo: !useImage,
+                                      logoOpacity: look == _Look.loading ? .38 : 1,
+                                      pixelRatio: MediaQuery.devicePixelRatioOf(context),
+                                      simple: still || flowStill,
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
+                          ),
+                        ),
                       // the ink only tints the face a little: a solid hover or focus color would hide the logo
                       Material(
                         key: const ValueKey("home_connection_button"),
@@ -547,7 +538,9 @@ class _ConnectionButton extends HookWidget {
                           hoverColor: Colors.black.withValues(alpha: .05),
                           highlightColor: Colors.black.withValues(alpha: .06),
                           splashColor: Colors.black.withValues(alpha: .08),
-                          child: useImage ? Padding(padding: const EdgeInsets.all(36), child: image.image()) : null,
+                          child: useImage && !showConnectionArtwork
+                              ? Padding(padding: const EdgeInsets.all(36), child: image.image())
+                              : null,
                         ),
                       ),
                       Positioned.fill(
@@ -784,6 +777,74 @@ class _ChainBadge extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Keeps both connected layers decoded before switching away from the connecting face.
+class _ConnectionArtwork extends StatefulWidget {
+  const _ConnectionArtwork({required this.connected, required this.frame, required this.angle, super.key});
+
+  final bool connected;
+  final ValueListenable<int> frame;
+  final double Function() angle;
+
+  static const connecting = AssetImage('assets/images/connect_connecting.webp');
+  static const disc = AssetImage('assets/images/connect_disc.webp');
+  static const ring = AssetImage('assets/images/connect_ring.webp');
+
+  @override
+  State<_ConnectionArtwork> createState() => __ConnectionArtworkState();
+}
+
+class __ConnectionArtworkState extends State<_ConnectionArtwork> {
+  var _loading = false;
+  var _ready = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_loading) return;
+    _loading = true;
+    _preload();
+  }
+
+  Future<void> _preload() async {
+    var failed = false;
+    await Future.wait([
+      for (final image in [_ConnectionArtwork.connecting, _ConnectionArtwork.disc, _ConnectionArtwork.ring])
+        precacheImage(image, context, onError: (_, _) => failed = true),
+    ]);
+    if (mounted && !failed) setState(() => _ready = true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final showConnected = widget.connected && _ready;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        // Keep all three image streams alive. The connecting face is never painted under the
+        // transparent connected face, and a partial connected face never paints.
+        Offstage(
+          offstage: showConnected,
+          child: const Image(image: _ConnectionArtwork.connecting, fit: BoxFit.contain),
+        ),
+        Offstage(
+          offstage: !showConnected,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              const Image(image: _ConnectionArtwork.disc, fit: BoxFit.contain),
+              ValueListenableBuilder(
+                valueListenable: widget.frame,
+                builder: (context, _, ring) => Transform.rotate(angle: widget.angle(), child: ring),
+                child: const Image(image: _ConnectionArtwork.ring, fit: BoxFit.contain),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
