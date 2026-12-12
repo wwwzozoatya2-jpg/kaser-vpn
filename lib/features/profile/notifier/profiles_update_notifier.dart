@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:dartx/dartx.dart';
+import 'package:flutter/widgets.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/notification/in_app_notification_controller.dart';
 import 'package:hiddify/core/preferences/general_preferences.dart';
@@ -43,7 +45,11 @@ class ForegroundProfilesUpdateNotifier extends _$ForegroundProfilesUpdateNotifie
       },
     );
 
+    // Back from the background, check once without forcing: the profile's own interval still decides,
+    // so leaving the app for a moment does not spend his data on another refresh.
+    final lifecycle = AppLifecycleListener(onResume: () => unawaited(updateProfiles()));
     ref.onDispose(() async {
+      lifecycle.dispose();
       await _scheduler?.stop();
       _scheduler = null;
     });
@@ -59,6 +65,10 @@ class ForegroundProfilesUpdateNotifier extends _$ForegroundProfilesUpdateNotifie
 
   NeatPeriodicTaskScheduler? _scheduler;
   bool _forceNextRun = false;
+
+  /// One refresh at a time: the periodic run, the foreground check and a tap on update all come through
+  /// here, and two at once would fight over the same core and the same profile rows.
+  bool _running = false;
 
   Future<void> trigger() async {
     loggy.debug("triggering update");
@@ -99,6 +109,11 @@ class ForegroundProfilesUpdateNotifier extends _$ForegroundProfilesUpdateNotifie
 
   @visibleForTesting
   Future<void> updateProfiles() async {
+    if (_running) {
+      loggy.debug("a refresh is already running, skipping this one");
+      return;
+    }
+    _running = true;
     var force = false;
     if (_forceNextRun) {
       force = true;
@@ -183,6 +198,7 @@ class ForegroundProfilesUpdateNotifier extends _$ForegroundProfilesUpdateNotifie
         }
       }
     } finally {
+      _running = false;
       await ref.read(sharedPreferencesProvider).requireValue.setString(prefKey, DateTime.now().toIso8601String());
     }
   }
