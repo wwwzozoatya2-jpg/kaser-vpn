@@ -28,7 +28,7 @@ import 'package:hiddify/features/stats/notifier/stats_notifier.dart';
 import 'package:hiddify/gen/assets.gen.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-const _artDisconnected = 'assets/images/connect_disconnected.webp';
+enum _Face { disconnected, connecting, connected }
 
 /// One turn of his ring round the disc: slow enough to read as alive, not as a spinner.
 const _turnSeconds = 60.0;
@@ -99,20 +99,17 @@ class ConnectionButton extends HookConsumerWidget {
 
     const buttonTheme = ConnectionButtonTheme.light;
     final today = DateTime.now();
-    // Waiting can be emitted during startup or again while a live tunnel checks a proxy.
-    final wasConnected = useRef(false);
-    switch (look) {
-      case _Look.connected || _Look.noProxies:
-        wasConnected.value = true;
-      case _Look.connecting || _Look.disconnected || _Look.disconnecting || _Look.failed:
-        wasConnected.value = false;
-      case _Look.loading || _Look.waiting || _Look.hotReloading:
-        break;
-    }
-    final showConnectionArtwork = switch (look) {
-      _Look.connecting || _Look.waiting || _Look.noProxies || _Look.hotReloading || _Look.connected => true,
-      _ => false,
+    // While connecting, Waiting is part of the same attempt. Loading can be a transient
+    // provider refresh between native states, so keep the last face through it.
+    final lastFace = useRef(_Face.disconnected);
+    final face = switch (look) {
+      _Look.connected || _Look.noProxies => _Face.connected,
+      _Look.connecting => _Face.connecting,
+      _Look.disconnected || _Look.disconnecting => _Face.disconnected,
+      _Look.loading || _Look.waiting || _Look.hotReloading => lastFace.value,
+      _Look.failed => null,
     };
+    lastFace.value = face ?? _Face.disconnected;
     final button = _ConnectionButton(
       look: look,
       onTap: onTap,
@@ -164,8 +161,7 @@ class ConnectionButton extends HookConsumerWidget {
         _ => Assets.images.disconnectNorouz,
       },
       useImage: today.day >= 19 && today.day <= 23 && today.month == 3,
-      showConnectionArtwork: showConnectionArtwork,
-      showConnected: wasConnected.value,
+      face: face,
       spin: look == _Look.connected && !degraded && !hopPending,
       // reduce animations stills only the light flowing round the button while connected; the
       // radar, the connecting and disconnecting waves keep moving. The system's reduce motion
@@ -255,8 +251,7 @@ class _ConnectionButton extends HookWidget {
     required this.buttonColor,
     required this.image,
     required this.useImage,
-    required this.showConnectionArtwork,
-    required this.showConnected,
+    required this.face,
     required this.spin,
     required this.reduceFlow,
   });
@@ -289,8 +284,7 @@ class _ConnectionButton extends HookWidget {
   final AssetGenImage image;
   final bool useImage;
 
-  final bool showConnectionArtwork;
-  final bool showConnected;
+  final _Face? face;
 
   /// His ring turns over his disc: the connected face, built from his two layers.
   final bool spin;
@@ -454,14 +448,12 @@ class _ConnectionButton extends HookWidget {
                     fit: StackFit.expand,
                     clipBehavior: Clip.none,
                     children: [
-                      // Keep image streams mounted even before a tap, so the start path has no
-                      // drawn placeholder and both connected layers can switch in one frame.
                       Positioned.fill(
                         child: IgnorePointer(
                           child: Offstage(
-                            offstage: !showConnectionArtwork,
+                            offstage: face == null,
                             child: _ConnectionArtwork(
-                              connected: showConnected,
+                              face: face ?? _Face.disconnected,
                               frame: frame,
                               angle: () =>
                                   still || flowStill || !spin ? 0 : (now() % _turnSeconds) / _turnSeconds * 2 * math.pi,
@@ -469,13 +461,7 @@ class _ConnectionButton extends HookWidget {
                           ),
                         ),
                       ),
-                      if (look == _Look.disconnected)
-                        const Positioned.fill(
-                          child: IgnorePointer(
-                            child: Image(image: AssetImage(_artDisconnected), fit: BoxFit.contain),
-                          ),
-                        )
-                      else if (!showConnectionArtwork)
+                      if (face == null)
                         Positioned(
                           left: -_glow,
                           top: -_glow,
@@ -538,7 +524,7 @@ class _ConnectionButton extends HookWidget {
                           hoverColor: Colors.black.withValues(alpha: .05),
                           highlightColor: Colors.black.withValues(alpha: .06),
                           splashColor: Colors.black.withValues(alpha: .08),
-                          child: useImage && !showConnectionArtwork
+                          child: useImage && face == null
                               ? Padding(padding: const EdgeInsets.all(36), child: image.image())
                               : null,
                         ),
@@ -781,14 +767,15 @@ class _ChainBadge extends StatelessWidget {
   }
 }
 
-/// Keeps both connected layers decoded before switching away from the connecting face.
+/// Keep the current face until its replacement is decoded; never paint part of a new face.
 class _ConnectionArtwork extends StatefulWidget {
-  const _ConnectionArtwork({required this.connected, required this.frame, required this.angle});
+  const _ConnectionArtwork({required this.face, required this.frame, required this.angle});
 
-  final bool connected;
+  final _Face face;
   final ValueListenable<int> frame;
   final double Function() angle;
 
+  static const disconnected = AssetImage('assets/images/connect_disconnected.webp');
   static const connecting = AssetImage('assets/images/connect_connecting.webp');
   static const disc = AssetImage('assets/images/connect_disc.webp');
   static const ring = AssetImage('assets/images/connect_ring.webp');
@@ -798,48 +785,66 @@ class _ConnectionArtwork extends StatefulWidget {
 }
 
 class _ConnectionArtworkState extends State<_ConnectionArtwork> {
+  static const _images = {
+    _Face.disconnected: [_ConnectionArtwork.disconnected],
+    _Face.connecting: [_ConnectionArtwork.connecting],
+    _Face.connected: [_ConnectionArtwork.disc, _ConnectionArtwork.ring],
+  };
+  final _ready = <_Face>{};
   var _loading = false;
-  var _ready = false;
+  _Face? _shown;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_loading) return;
     _loading = true;
-    _preload();
+    for (final entry in _images.entries) {
+      _preload(entry.key, entry.value);
+    }
   }
 
-  Future<void> _preload() async {
+  Future<void> _preload(_Face face, List<AssetImage> images) async {
     var failed = false;
-    await Future.wait([
-      for (final image in [_ConnectionArtwork.connecting, _ConnectionArtwork.disc, _ConnectionArtwork.ring])
-        precacheImage(image, context, onError: (_, _) => failed = true),
-    ]);
-    if (mounted && !failed) setState(() => _ready = true);
+    await Future.wait([for (final image in images) precacheImage(image, context, onError: (_, _) => failed = true)]);
+    if (mounted && !failed) setState(() => _ready.add(face));
   }
 
   @override
   Widget build(BuildContext context) {
-    final showConnected = widget.connected && _ready;
+    if (_ready.contains(widget.face)) _shown = widget.face;
+    // All four image streams stay mounted and exactly one face is painted. Expanding only the
+    // artwork keeps the existing hit area, button layout, and status/ping/card positions.
     return Stack(
       fit: StackFit.expand,
+      clipBehavior: Clip.none,
       children: [
-        // Keep all three image streams alive. The connecting face is never painted under the
-        // transparent connected face, and a partial connected face never paints.
         Offstage(
-          offstage: showConnected,
-          child: const Image(image: _ConnectionArtwork.connecting, fit: BoxFit.contain),
+          offstage: _shown != _Face.disconnected,
+          child: const Image(image: _ConnectionArtwork.disconnected, fit: BoxFit.contain),
         ),
-        Offstage(
-          offstage: !showConnected,
+        Transform.scale(
+          scale: 180 / _ConnectionButton._size,
           child: Stack(
             fit: StackFit.expand,
             children: [
-              const Image(image: _ConnectionArtwork.disc, fit: BoxFit.contain),
-              ValueListenableBuilder(
-                valueListenable: widget.frame,
-                builder: (context, _, ring) => Transform.rotate(angle: widget.angle(), child: ring),
-                child: const Image(image: _ConnectionArtwork.ring, fit: BoxFit.contain),
+              Offstage(
+                offstage: _shown != _Face.connecting,
+                child: const Image(image: _ConnectionArtwork.connecting, fit: BoxFit.contain),
+              ),
+              Offstage(
+                offstage: _shown != _Face.connected,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    const Image(image: _ConnectionArtwork.disc, fit: BoxFit.contain),
+                    ValueListenableBuilder(
+                      valueListenable: widget.frame,
+                      builder: (context, _, ring) => Transform.rotate(angle: widget.angle(), child: ring),
+                      child: const Image(image: _ConnectionArtwork.ring, fit: BoxFit.contain),
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
