@@ -140,8 +140,6 @@ class DioHttpClient with InfraLogger {
     bool proxyOnly = false,
     // straight out over the network the phone is on, never through the local port
     bool directOnly = false,
-    // the route this attempt may use before the next one gets its turn
-    Duration? timeout,
     ProgressCallback? onReceiveProgress,
     // false: one attempt, so a failure is reported at once
     bool retry = true,
@@ -154,18 +152,12 @@ class DioHttpClient with InfraLogger {
         ? "both"
         : "direct";
     final dio = _dio[mode]!;
-    final options = _options(url, userAgent: userAgent, credentials: credentials)..disableRetry = !retry;
-    if (timeout != null) {
-      options.connectTimeout = timeout;
-      options.sendTimeout = timeout;
-      options.receiveTimeout = timeout;
-    }
     return dio.download(
       url,
       path,
       cancelToken: cancelToken,
       onReceiveProgress: onReceiveProgress,
-      options: options,
+      options: _options(url, userAgent: userAgent, credentials: credentials)..disableRetry = !retry,
     );
   }
 
