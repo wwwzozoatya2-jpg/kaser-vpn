@@ -28,6 +28,7 @@ class ProfilePathResolver {
           legacy.copySync(target.path);
         } catch (error) {
           // unreadable old file: the profile reads as missing rather than as replaced
+          return target;
         }
       }
     }
