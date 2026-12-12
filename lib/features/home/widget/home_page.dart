@@ -80,8 +80,8 @@ class HomePage extends HookConsumerWidget {
       body: Stack(
         fit: StackFit.expand,
         children: [
-          // Kaser: his own starfield behind the page, under the 12% black scrim measured off his
-          // reference. The scrim is drawn over the image, not as its own color under it.
+          // Kaser: his own starfield behind the page, under the 20% black scrim he picked. The scrim is
+          // drawn over the image, not as its own color under it.
           RepaintBoundary(
             child: Stack(
               fit: StackFit.expand,
@@ -91,7 +91,7 @@ class HomePage extends HookConsumerWidget {
                   fit: BoxFit.cover,
                   filterQuality: FilterQuality.medium,
                 ),
-                const IgnorePointer(child: ColoredBox(color: Color(0x1F000000))),
+                const IgnorePointer(child: ColoredBox(color: Color(0x33000000))),
               ],
             ),
           ),
