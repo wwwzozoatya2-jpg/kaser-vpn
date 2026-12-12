@@ -460,7 +460,7 @@ class _ConnectionButton extends HookWidget {
                         child: IgnorePointer(
                           child: Offstage(
                             offstage: !showConnectionArtwork,
-                            child: ConnectionArtwork(
+                            child: _ConnectionArtwork(
                               connected: showConnected,
                               frame: frame,
                               angle: () =>
@@ -783,7 +783,7 @@ class _ChainBadge extends StatelessWidget {
 
 /// Keeps both connected layers decoded before switching away from the connecting face.
 class _ConnectionArtwork extends StatefulWidget {
-  const _ConnectionArtwork({required this.connected, required this.frame, required this.angle, super.key});
+  const _ConnectionArtwork({required this.connected, required this.frame, required this.angle});
 
   final bool connected;
   final ValueListenable<int> frame;
@@ -794,10 +794,10 @@ class _ConnectionArtwork extends StatefulWidget {
   static const ring = AssetImage('assets/images/connect_ring.webp');
 
   @override
-  State<_ConnectionArtwork> createState() => __ConnectionArtworkState();
+  State<_ConnectionArtwork> createState() => _ConnectionArtworkState();
 }
 
-class __ConnectionArtworkState extends State<_ConnectionArtwork> {
+class _ConnectionArtworkState extends State<_ConnectionArtwork> {
   var _loading = false;
   var _ready = false;
 
