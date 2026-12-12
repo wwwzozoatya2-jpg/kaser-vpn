@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Dark: the surface of the app's dark color scheme -->
-    <color name="splash_background">#010207</color>
+    <color name="splash_background">#020B11</color>
 </resources>
