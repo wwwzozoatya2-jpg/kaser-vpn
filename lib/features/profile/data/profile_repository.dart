@@ -193,6 +193,8 @@ class ProfileRepositoryImpl with ExceptionHandler, InfraLogger implements Profil
           if (userOverride != null) {
             profEntity = profEntity.copyWith(userOverride: userOverride);
           }
+          // the closure below loses the null check, so the entity it captures is fixed here
+          final remoteProfile = profEntity;
           final startedAt = DateTime.now();
           final update = _profileParser
               .updateRemote(rp: profEntity, tempFilePath: tempFile.path, cancelToken: cancelToken, onRetry: onRetry)
@@ -217,7 +219,7 @@ class ProfileRepositoryImpl with ExceptionHandler, InfraLogger implements Profil
             final result = await update.run();
             if (result.isRight()) return result;
             if (!file.existsSync() || !file.lastModifiedSync().isAfter(startedAt)) return result;
-            final repaired = _profileParser.offlineUpdate(profile: profEntity, tempFilePath: file.path);
+            final repaired = _profileParser.offlineUpdate(profile: remoteProfile, tempFilePath: file.path);
             final entry = repaired.fold((_) => null, (entry) => entry);
             if (entry == null) return result;
             loggy.warning('the update reported [$result] but the config file changed: keeping it');
