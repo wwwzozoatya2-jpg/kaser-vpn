@@ -474,7 +474,14 @@
         "useSystemTlsEngineMsg": "Connections without a TLS fingerprint use the TLS of macOS, iOS, or Windows once it passes a check on this device; otherwise they look like Chrome.",
         "uploadTestSize": "Upload test size",
         "megabytes": "$n MB",
-        "speedTest": "Speed test"
+        "speedTest": "Speed test",
+        "storage": "Storage",
+        "storageUnreadable": "Could not read the app's storage.",
+        "updateFiles": "Update files",
+        "coreLog": "Core log",
+        "otherFiles": "Everything else",
+        "clearUpdateFiles": "Clear",
+        "updateFilesCleared": "Update files cleared."
       },
       "routing": {
         "title": "Routing",
