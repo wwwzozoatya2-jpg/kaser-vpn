@@ -144,6 +144,14 @@ class ConnectionButton extends HookConsumerWidget {
         _ => Assets.images.disconnectNorouz,
       },
       useImage: today.day >= 19 && today.day <= 23 && today.month == 3,
+      // Kaser: the two faces he designed, one per connection state. The rest of the looks keep the
+      // drawn button: the light on it is what says connecting, and amber or blue what says the
+      // tunnel is up but the check is not answering.
+      artwork: switch (look) {
+        _Look.disconnected => _artDisconnected,
+        _Look.connected when !degraded && !hopPending => _artConnected,
+        _ => null,
+      },
       // reduce animations stills only the light flowing round the button while connected; the
       // radar, the connecting and disconnecting waves keep moving. The system's reduce motion
       // stills the whole button.
@@ -232,6 +240,7 @@ class _ConnectionButton extends HookWidget {
     required this.buttonColor,
     required this.image,
     required this.useImage,
+    required this.artwork,
     required this.reduceFlow,
   });
 
@@ -263,12 +272,19 @@ class _ConnectionButton extends HookWidget {
   final AssetGenImage image;
   final bool useImage;
 
+  /// The face he drew for this state; null for the looks that keep the drawn button.
+  final String? artwork;
+
   /// Reduce animations: while connected, the light round the button stands still, as it was when
   /// it stopped, and only steps with the traffic; the logo stops breathing once it has settled.
   /// The other looks keep their motion.
   final bool reduceFlow;
 
-  static const _size = 148.0;
+  static const _size = 162.0;
+
+  /// His artwork for the two states he designed, drawn at the button's own size.
+  static const _artConnected = 'assets/images/connect_connected.webp';
+  static const _artDisconnected = 'assets/images/connect_disconnected.webp';
 
   /// Room round the button for its light.
   static const _glow = 110.0;
@@ -422,7 +438,20 @@ class _ConnectionButton extends HookWidget {
                     fit: StackFit.expand,
                     clipBehavior: Clip.none,
                     children: [
-                      Positioned(
+                      // his artwork covers the face and its light in the two states he designed; the
+                      // other looks keep the drawn button and the light that says what it is doing
+                      if (artwork case final face?)
+                        Positioned.fill(
+                          child: IgnorePointer(
+                            child: Image.asset(
+                              face,
+                              fit: BoxFit.contain,
+                              filterQuality: FilterQuality.medium,
+                            ),
+                          ),
+                        )
+                      else
+                        Positioned(
                         left: -_glow,
                         top: -_glow,
                         right: -_glow,
@@ -534,7 +563,7 @@ class _ConnectionButton extends HookWidget {
             ),
           ),
         ),
-        Gap(24 * scale),
+        Gap(30 * scale),
         Column(
           children: [
             AnimatedText(label, style: theme.textTheme.titleMedium),
