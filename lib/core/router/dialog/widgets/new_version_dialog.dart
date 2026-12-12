@@ -92,8 +92,7 @@ class NewVersionDialog extends HookConsumerWidget with PresLogger {
                   controlAffinity: ListTileControlAffinity.leading,
                   dense: true,
                   value: ref.watch(Preferences.deleteApkAfterInstall),
-                  onChanged: (value) =>
-                      ref.read(Preferences.deleteApkAfterInstall.notifier).update(value ?? true),
+                  onChanged: (value) => ref.read(Preferences.deleteApkAfterInstall.notifier).update(value ?? true),
                   title: Text(text.deleteApk),
                 ),
               ...switch (updater) {
@@ -103,25 +102,30 @@ class NewVersionDialog extends HookConsumerWidget with PresLogger {
                   :final port,
                   :final localPortClosed,
                   :final fellBack,
-                ) => [
-                  const Gap(16),
-                  LinearProgressIndicator(value: progress),
-                  const Gap(6),
-                  Text(
-                    [
-                      progress == null ? text.downloading : '${text.downloading} ${(progress * 100).round()}%',
-                      if (route != null) (route == UpdateRoute.connection ? text.viaConnection : text.direct),
-                      if (localPortClosed) text.portClosed,
-                      if (fellBack) text.fellBack,
-                      if (port != null) ':$port',
-                    ].join(' · '),
-                    style: theme.textTheme.bodySmall,
-                  ),
-                ],
+                ) =>
+                  [
+                    const Gap(16),
+                    LinearProgressIndicator(value: progress),
+                    const Gap(6),
+                    Text(
+                      [
+                        progress == null ? text.downloading : '${text.downloading} ${(progress * 100).round()}%',
+                        if (route != null) (route == UpdateRoute.connection ? text.viaConnection : text.direct),
+                        if (localPortClosed) text.portClosed,
+                        if (fellBack) text.fellBack,
+                        if (port != null) ':$port',
+                      ].join(' · '),
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ],
                 AppUpdaterInstalling() => [const Gap(16), Text(text.installing, style: theme.textTheme.bodySmall)],
                 AppUpdaterNeedsPermission() => [
                   const Gap(16),
                   Text(text.allowInstall, style: theme.textTheme.bodySmall),
+                ],
+                AppUpdaterNoTunnelRoute() => [
+                  const Gap(16),
+                  Text(text.noTunnelRoute, style: theme.textTheme.bodySmall),
                 ],
                 AppUpdaterFailed(:final error) => [
                   const Gap(16),
@@ -143,6 +147,16 @@ class NewVersionDialog extends HookConsumerWidget with PresLogger {
             TextButton(onPressed: ref.read(appUpdaterProvider.notifier).cancel, child: Text(t.common.cancel)),
           ],
           AppUpdaterInstalling() => const <Widget>[],
+          AppUpdaterNoTunnelRoute(:final apkUrl) => [
+            TextButton(onPressed: context.pop, child: Text(t.common.later)),
+            TextButton(onPressed: update, child: Text(text.tryAgain)),
+            FilledButton(
+              onPressed: () async {
+                await UriUtils.tryLaunch(Uri.parse(apkUrl));
+              },
+              child: Text(text.openApkInBrowser),
+            ),
+          ],
           AppUpdaterFailed() => [
             TextButton(onPressed: openPage, child: Text(text.openPage)),
             TextButton(onPressed: update, child: Text(text.tryAgain)),
