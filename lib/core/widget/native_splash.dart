@@ -3,10 +3,12 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_native_splash/flutter_native_splash.dart';
 import 'package:hiddify/utils/platform_utils.dart';
 
-/// The launch art's own background colour, the colour of its top and bottom edges. The Android
-/// window behind Flutter uses the same one, so the handover from the system splash to Flutter's
-/// first frame is invisible: no white, no black, nothing moves.
-const _launchBackground = Color(0xFF010207);
+/// The launch art's own edge colour: the average of its left and right edge pixels (2, 11, 17),
+/// which is what shows beside the art on a screen wider than it. Sampled from his file, not
+/// guessed, so the bars blend into the image with no seam. The Android window behind Flutter uses
+/// the same colour, so the handover from the system splash to Flutter's first frame is invisible:
+/// no white, no black, nothing moves.
+const _launchBackground = Color(0xFF020B11);
 
 /// How long the launch art takes to fade into the app once the first screen is ready.
 const _fade = Duration(milliseconds: 280);
