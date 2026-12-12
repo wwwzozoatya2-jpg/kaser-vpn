@@ -989,6 +989,8 @@
       "changelog": "ما الجديد",
       "updateNow": "التحديث الآن",
       "downloading": "جارٍ التنزيل…",
+      "viaConnection": "عبر الاتصال",
+      "direct": "مباشر",
       "installing": "جارٍ تشغيل المثبّت…",
       "deleteApk": "حذف ملف APK بعد التثبيت",
       "allowInstall": "اسمح لـ Kaser VPN بتثبيت التطبيقات في الإعدادات التي فُتحت، ثم أعد المحاولة.",

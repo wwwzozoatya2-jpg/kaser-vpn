@@ -980,6 +980,8 @@
       "changelog": "What's new",
       "updateNow": "Update now",
       "downloading": "Downloading…",
+      "viaConnection": "through the connection",
+      "direct": "direct",
       "installing": "Starting the installer…",
       "deleteApk": "Delete the APK after installation",
       "allowInstall": "Allow Kaser VPN to install apps in the settings that opened, then try again.",
