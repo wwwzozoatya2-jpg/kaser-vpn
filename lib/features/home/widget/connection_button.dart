@@ -35,6 +35,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 const _artDisc = 'assets/images/connect_disc.webp';
 const _artRing = 'assets/images/connect_ring.webp';
 const _artDisconnected = 'assets/images/connect_disconnected.webp';
+const _artConnecting = 'assets/images/connect_connecting.webp';
 
 /// One turn of his ring round the disc: slow enough to read as alive, not as a spinner.
 const _turnSeconds = 60.0;
@@ -159,7 +160,11 @@ class ConnectionButton extends HookConsumerWidget {
       // Kaser: the two faces he designed, one per connection state. The rest of the looks keep the
       // drawn button: the light on it is what says connecting, and amber or blue what says the
       // tunnel is up but the check is not answering.
-      artwork: look == _Look.disconnected ? _artDisconnected : null,
+      artwork: switch (look) {
+        _Look.disconnected => _artDisconnected,
+        _Look.connecting => _artConnecting,
+        _ => null,
+      },
       // his ring turns over his disc while the tunnel is up; the states that are up but not
       // answering keep the drawn button, whose colour says what is wrong
       spin: look == _Look.connected && !degraded && !hopPending,
