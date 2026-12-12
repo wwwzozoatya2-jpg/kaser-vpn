@@ -1,0 +1,164 @@
+name: Kaser VPN Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (bump the default after every release)'
+        required: true
+        default: 'v1.0.74'
+
+jobs:
+  build-number:
+    # pubspec's +N is fixed, so without this every release shares one Android versionCode
+    # and OEM installers refuse in-place updates. 50915000 + this workflow's run number is
+    # above 50915 and strictly increasing per release.
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.calc.outputs.build }}
+      name: ${{ steps.calc.outputs.name }}
+    steps:
+      - id: calc
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          echo "build=$((50915000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_OUTPUT"
+          echo "name=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+  android:
+    needs: build-number
+    # Reuses the upstream reusable workflow: signed release APKs (arm64, arm7, x86_64,
+    # universal) when the ANDROID_SIGNING_* repo secrets are set, artifact "android-apk".
+    uses: ./.github/workflows/build-android.yml
+    with:
+      release: true
+      channel: prod
+      targets: '["apk"]'
+      generated-code: false
+      build-number: ${{ needs.build-number.outputs.build }}
+      version-name: ${{ needs.build-number.outputs.name }}
+    secrets: inherit
+
+  windows:
+    # Inline, unsigned packaging: the reusable build-windows.yml hard-requires a code-signing
+    # certificate. WINDOWS_PACKAGE_HOOK stays empty without WINDOWS_SIGN_BACKEND, so
+    # fastforge packages unsigned exe + portable zip.
+    name: windows-x64
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      CHANNEL: prod
+      SENTRY_DSN: ''
+      IS_GITHUB_ACTIONS: 1
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: ./.github/actions/setup-flutter
+        with:
+          platform: windows
+          generated-code: false
+
+      - name: Build the portable zip
+        run: make windows-zip-release
+
+      - name: Package Setup.exe
+        run: make windows-exe-release
+
+      - name: Collect the packages
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path out -Force | Out-Null
+          $names = [ordered]@{
+            exe  = 'KaserVPN-Windows-Setup-x64.exe'
+            zip  = 'KaserVPN-Windows-Portable-x64.zip'
+          }
+          foreach ($ext in $names.Keys) {
+            $files = Get-ChildItem -Path dist -Recurse -File | Where-Object { $_.Extension -ieq ".$ext" }
+            if (-not $files) { Write-Error "No *.$ext under dist"; exit 1 }
+            foreach ($file in $files) {
+              Move-Item -Path $file.FullName -Destination (Join-Path out $names[$ext]) -Force
+            }
+          }
+          Get-ChildItem -Path out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: out
+          compression-level: 0
+          if-no-files-found: error
+
+
+  linux:
+    needs: build-number
+    # Upstream reusable workflow: AppImage (+tar.gz), .deb and .rpm on ubuntu-22.04
+    # (glibc 2.35 baseline: Ubuntu 22.04+/Debian 12+/Fedora 36+). x64 and arm64.
+    uses: ./.github/workflows/build-linux.yml
+    with:
+      release: true
+      channel: prod
+      upload-symbols: false
+      build-number: ${{ needs.build-number.outputs.build }}
+      version-name: ${{ needs.build-number.outputs.name }}
+    secrets: inherit
+
+  release:
+    needs: [android, windows, linux]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Collect and rename
+        shell: bash
+        run: |
+          mkdir -p dist
+          find artifacts -type f \( -name '*.apk' -o -name '*.exe' -o -name '*.zip' -o -name '*.AppImage' -o -name '*.deb' -o -name '*.rpm' -o -name '*.gz' \) | while read f; do
+            base=$(basename "$f")
+            new=$(echo "$base" | sed 's/Hiddify/KaserVPN/g; s/hiddify/kaservpn/g')
+            cp "$f" "dist/$new"
+          done
+          ls -la dist
+          # Never publish a partial release: the android job has continue-on-error upstream,
+          # so a failed android build must fail here instead of shipping Windows-only.
+          if ! find dist -name '*.apk' | grep -q .; then
+            echo '::error::no APKs collected - refusing to publish a partial release'
+            exit 1
+          fi
+          # Linux is the point of this release line: do not ship Android/Windows-only.
+          if ! find dist -name 'KaserVPN-Linux-x64.AppImage' | grep -q .; then
+            echo '::error::no Linux x64 AppImage collected - refusing to publish without Linux'
+            exit 1
+          fi
+          if ! find dist -name 'KaserVPN-Debian-x64.deb' | grep -q .; then
+            echo '::error::no Linux x64 deb collected - refusing to publish without Linux'
+            exit 1
+          fi
+      - name: Verify APKs (signature + alignment)
+        shell: bash
+        run: |
+          set -euo pipefail
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          echo "Using build-tools: $BT"
+          for apk in dist/*.apk; do
+            echo "== $apk"
+            "$BT/zipalign" -c -p 4 "$apk"
+            # --min-sdk-version 18 forces real v1 (JAR) verification; without it
+            # apksigner defers to v2/v3 and reports v1:false even when present.
+            "$BT/apksigner" verify --min-sdk-version 18 --print-certs -v "$apk" > verify.txt
+            cat verify.txt
+            grep -q "Verified using v1 scheme (JAR signing): true" verify.txt
+            grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" verify.txt
+          done
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag }}
+          name: Kaser VPN ${{ inputs.tag }}
+          files: dist/*
+          draft: false
+          prerelease: false
