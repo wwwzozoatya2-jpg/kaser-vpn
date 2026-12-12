@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -17,13 +16,6 @@ import 'package:hiddify/singbox/model/singbox_config_enum.dart';
 import 'package:hiddify/singbox/model/singbox_proxy_type.dart';
 import 'package:hiddify/utils/utils.dart';
 import 'package:meta/meta.dart';
-
-/// One route's answer: the config it brought, and the file it wrote it to.
-typedef ProfileRouteAnswer = ({Map<String, dynamic> headers, String path, bool notModified});
-
-/// What a refresh got: the response headers, and whether the server said the stored config is still
-/// current, in which case nothing was downloaded and nothing is written.
-typedef ProfileFetch = ({Map<String, dynamic> headers, bool notModified});
 
 /// parse profile subscription url and headers for data
 ///
@@ -72,10 +64,6 @@ class ProfileParser with InfraLogger {
     'keep-top-countries',
     'keep-top-pinned',
     'keep-tags',
-    // kept from the last successful download, sent back on the next one so a refresh with nothing new
-    // costs a few hundred bytes instead of the whole config
-    'etag',
-    'last-modified',
   ];
   static const allowedProfileHeaders = [
     'profile-title',
@@ -129,9 +117,9 @@ class ProfileParser with InfraLogger {
     CancelToken? cancelToken,
     DownloadRetryCallback? onRetry,
   }) => _downloadProfile(url, tempFilePath, cancelToken, onRetry).flatMap(
-    (fetch) =>
+    (remoteHeaders) =>
         TaskEither.fromEither(
-          populateHeaders(content: File(tempFilePath).readAsStringSync(), remoteHeaders: fetch.headers),
+          populateHeaders(content: File(tempFilePath).readAsStringSync(), remoteHeaders: remoteHeaders),
         ).flatMap(
           (populatedHeaders) => _expandLinksInFile(tempFilePath, cancelToken).flatMap(
             (_) => TaskEither.fromEither(
@@ -157,35 +145,21 @@ class ProfileParser with InfraLogger {
     required String tempFilePath,
     CancelToken? cancelToken,
     DownloadRetryCallback? onRetry,
-  }) => _downloadProfile(
-    rp.url,
-    tempFilePath,
-    cancelToken,
-    onRetry,
-    etag: rp.populatedHeaders?['etag']?.toString(),
-    lastModified: rp.populatedHeaders?['last-modified']?.toString(),
-  ).flatMap((fetch) {
-    // the server says the stored copy is still current: keep it, write nothing, and count the refresh
-    // as done so no error is shown for a config that did not change
-    if (fetch.notModified) {
-      return TaskEither<ProfileFailure, ProfileEntriesCompanion>.tryCatch(
-        () async => rp.copyWith(lastUpdate: DateTime.now()).toUpdateEntry(),
-        ProfileFailure.unexpected,
-      );
-    }
-    return TaskEither.fromEither(
-      populateHeaders(content: File(tempFilePath).readAsStringSync(), remoteHeaders: fetch.headers),
-    ).flatMap(
-      (populatedHeaders) => _expandLinksInFile(tempFilePath, cancelToken).flatMap(
-        (_) => TaskEither.fromEither(
-          parse(
-            tempFilePath: tempFilePath,
-            profile: rp.copyWith(populatedHeaders: populatedHeaders),
-          ).flatMap((profEntity) => Either.tryCatch(() => profEntity.toUpdateEntry(), ProfileFailure.unexpected)),
+  }) => _downloadProfile(rp.url, tempFilePath, cancelToken, onRetry).flatMap(
+    (remoteHeaders) =>
+        TaskEither.fromEither(
+          populateHeaders(content: File(tempFilePath).readAsStringSync(), remoteHeaders: remoteHeaders),
+        ).flatMap(
+          (populatedHeaders) => _expandLinksInFile(tempFilePath, cancelToken).flatMap(
+            (_) => TaskEither.fromEither(
+              parse(
+                tempFilePath: tempFilePath,
+                profile: rp.copyWith(populatedHeaders: populatedHeaders),
+              ).flatMap((profEntity) => Either.tryCatch(() => profEntity.toUpdateEntry(), ProfileFailure.unexpected)),
+            ),
+          ),
         ),
-      ),
-    );
-  });
+  );
 
   Either<ProfileFailure, ProfileEntriesCompanion> offlineUpdate({
     required ProfileEntity profile,
@@ -197,146 +171,62 @@ class ProfileParser with InfraLogger {
       )
       .flatMap((profEntity) => Either.tryCatch(() => profEntity.toUpdateEntry(), ProfileFailure.unexpected));
 
-  /// One attempt, no retry: the three routes race, so a second full attempt would only spend his data
-  /// on a body the first one already could not bring.
-  static const downloadAttempts = 1;
+  /// The attempts at a download whose failure may pass, such as a timeout; one that will not, such as a
+  /// 404, is not tried again.
+  static const downloadAttempts = 2;
+  static const _retryDelay = Duration(seconds: 1);
 
-  /// Fetches the subscription: the conditional headers of the stored copy, so a refresh with nothing new
-  /// costs a request instead of a download; [onRetry] is kept for the callers that still report one.
-  TaskEither<ProfileFailure, ProfileFetch> _downloadProfile(
+  /// Downloads the subscription, trying again once after a failure that may pass; [onRetry] is told
+  /// before the next attempt, for the user to see why it takes longer.
+  TaskEither<ProfileFailure, Map<String, dynamic>> _downloadProfile(
     String url,
     String tempFilePath,
     CancelToken? cancelToken,
-    DownloadRetryCallback? onRetry, {
-    String? etag,
-    String? lastModified,
-  }) => TaskEither.tryCatch(() async {
+    DownloadRetryCallback? onRetry,
+  ) => TaskEither.tryCatch(() async {
     final token = cancelToken ?? CancelToken();
-    return await _downloadOnce(url, tempFilePath, token, etag: etag, lastModified: lastModified);
+    for (var attempt = 1; ; attempt++) {
+      try {
+        return await _downloadOnce(url, tempFilePath, token);
+      } on ProfileDownloadFailure catch (failure) {
+        if (attempt >= downloadAttempts || !failure.problem.mayPass) rethrow;
+        onRetry?.call(failure, attempt + 1, downloadAttempts);
+        await Future.any([Future<void>.delayed(_retryDelay), token.whenCancel]);
+        if (token.isCancelled) throw _cancelled;
+      }
+    }
   }, (err, st) => err is ProfileFailure ? err : ProfileFailure.unexpected(err, st));
 
-  /// One attempt at the config, with its routes racing instead of queueing: through the running tunnel,
-  /// the core's own fetch, and a plain request over the phone's network. The first to answer wins, so a
-  /// refresh that works costs as long as its fastest route, and one that cannot work gives up on the
-  /// slowest single route instead of the sum of all three.
-  ///
-  /// Each route writes its own file, and only the winner's is moved into place, so a slow loser cannot
-  /// overwrite a good answer. When every route fails, the failure says why in the words of the one that
-  /// tells the most (an answer from the server before a network problem), with what each one met.
-  Future<ProfileFetch> _downloadOnce(
-    String url,
-    String tempFilePath,
-    CancelToken token, {
-    String? etag,
-    String? lastModified,
-  }) async {
+  static const _cancelled = ProfileFailure.cancelByUser('HTTP request for getting profile content canceled by user.');
+
+  /// One attempt: downloads the subscription in the core first, with the TLS handshake of Chrome, which some
+  /// networks let through when they drop Dart's; when that fails, downloads it here, once, without
+  /// retries, so a dead link fails in seconds. When both fail, the failure says why in the words of
+  /// the one that tells the most (an answer from the server before a network problem), with what
+  /// each one met as its detail.
+  Future<Map<String, dynamic>> _downloadOnce(String url, String tempFilePath, CancelToken token) async {
     final link = url.trim();
     final problems = <(DownloadProblem, int?)>[];
     final details = <String>[];
-    // a stored copy the server can answer for: ask for it instead of the body
-    final conditional = <String, String>{
-      if (etag != null && etag.isNotEmpty) 'If-None-Match': etag,
-      if (lastModified != null && lastModified.isNotEmpty) 'If-Modified-Since': lastModified,
-    };
-    final canAskCore = conditional.isEmpty;
 
-    final winner = await _firstAnswer([
-      _downloadThrough(link, '$tempFilePath.tunnel', token, problems, details, 'tunnel', viaProxy: true, headers: conditional),
-      if (canAskCore) _downloadInCore(link, '$tempFilePath.core', token, problems, details),
-      _downloadThrough(link, '$tempFilePath.plain', token, problems, details, 'plain', viaProxy: false, headers: conditional),
-    ]);
-
-    if (winner != null && winner.notModified) {
-      loggy.debug('the subscription is unchanged since the stored copy');
-      return (headers: const <String, dynamic>{}, notModified: true);
-    }
-    if (winner != null) {
-      final target = File(tempFilePath);
-      if (winner.path != tempFilePath) {
-        if (target.existsSync()) target.deleteSync();
-        File(winner.path).renameSync(tempFilePath);
-      }
-    }
-    for (final suffix in const ['.tunnel', '.core', '.plain']) {
-      final leftover = File('$tempFilePath$suffix');
-      if (leftover.existsSync()) {
-        try {
-          leftover.deleteSync();
-        } catch (_) {
-          // a loser still writing: it is not the file we hand back
-        }
-      }
-    }
-    if (winner != null) return (headers: winner.headers, notModified: false);
-
-    if (problems.isEmpty) throw ProfileFailure.download(DownloadProblem.timeout);
-    final problem = DownloadProblem.mostTelling(problems.map((p) => p.$1));
-    final statusCode = problems.firstWhere((p) => p.$1 == problem).$2;
-    loggy.warning('profile download failed: ${problem.name}; ${details.join('; ')}');
-    throw ProfileFailure.download(problem, statusCode: statusCode, detail: details.join('\n'));
-  }
-
-  /// The first route to bring the config; null when every route gave up. A loser is left to finish and
-  /// its file is cleared, so nothing is cancelled in the middle of a write.
-  static Future<ProfileRouteAnswer?> _firstAnswer(List<Future<ProfileRouteAnswer?>> routes) {
-    final completer = Completer<ProfileRouteAnswer?>();
-    var pending = routes.length;
-    for (final route in routes) {
-      route
-          .then<void>((answer) {
-            if (answer != null && !completer.isCompleted) completer.complete(answer);
-          })
-          .catchError((Object _) {})
-          .whenComplete(() {
-            pending -= 1;
-            if (pending == 0 && !completer.isCompleted) completer.complete(null);
-          });
-    }
-    return completer.future;
-  }
-
-  /// One route: the same request, through the tunnel or straight out, written to its own file. A 304 is
-  /// an answer, not a failure: the stored copy is still current and nothing is downloaded.
-  Future<ProfileRouteAnswer?> _downloadThrough(
-    String link,
-    String path,
-    CancelToken token,
-    List<(DownloadProblem, int?)> problems,
-    List<String> details,
-    String label, {
-    required bool viaProxy,
-    required Map<String, String> headers,
-  }) async {
+    // The running tunnel first, as Kaser Lab does with its panel configs: the local port carries the
+    // request the same way the connection does, so an update lands while the VPN is up instead of
+    // waiting out a route the tunnel is swallowing.
     try {
       final rs = await _httpClient.download(
         link,
-        path,
+        tempFilePath,
         cancelToken: token,
         retry: false,
-        proxyOnly: viaProxy,
-        headers: headers,
+        proxyOnly: true,
       );
-      return (headers: _flattenHeaders(rs.headers.map), path: path, notModified: false);
+      return _flattenHeaders(rs.headers.map);
     } on DioException catch (err) {
       if (CancelToken.isCancel(err)) throw _cancelled;
-      if (err.response?.statusCode == 304) {
-        return (headers: const <String, dynamic>{}, path: path, notModified: true);
-      }
       problems.add((DownloadProblem.ofDio(err), err.response?.statusCode));
-      details.add('$label: ${DownloadProblem.detailOfDio(err)}');
-      return null;
+      details.add('app through the tunnel: ${DownloadProblem.detailOfDio(err)}');
     }
-  }
 
-  /// One route: the core's own fetch, with the TLS handshake of Chrome, which some networks let through
-  /// when they drop Dart's. It cannot ask for a stored copy, so it is left out when there is one.
-  Future<ProfileRouteAnswer?> _downloadInCore(
-    String link,
-    String path,
-    CancelToken token,
-    List<(DownloadProblem, int?)> problems,
-    List<String> details,
-  ) async {
     if (_coreFetch case final coreFetch?) {
       try {
         final rs = await coreFetch(link, _httpClient.userAgent, cancel: token.whenCancel.then((_) {}));
@@ -344,31 +234,38 @@ class ProfileParser with InfraLogger {
           final hasStatus = rs.error == FetchUrlError.FETCH_URL_ERROR_NONE;
           problems.add((problem, hasStatus ? rs.statusCode : null));
           details.add('core: ${hasStatus ? 'HTTP ${rs.statusCode}' : rs.errorDetail}');
-          return null;
-        }
-        await File(path).writeAsBytes(rs.body, flush: true);
-        return (
-          headers: _flattenHeaders({
+        } else {
+          await File(tempFilePath).writeAsBytes(rs.body, flush: true);
+          return _flattenHeaders({
             for (final header in rs.headers)
               header.name: [
                 for (final h in rs.headers)
                   if (h.name == header.name) h.value,
               ],
-          }),
-          path: path,
-          notModified: false,
-        );
+          });
+        }
       } catch (err) {
         if (token.isCancelled) throw _cancelled;
         // the core could not be asked: this says nothing about the server
         details.add('core: unavailable');
         loggy.debug('core download of the profile failed: $err');
-        return null;
       }
+      loggy.debug('core download of the profile failed, downloading it here: ${details.last}');
     }
-    return null;
-  }
 
+    try {
+      final rs = await _httpClient.download(link, tempFilePath, cancelToken: token, retry: false);
+      return _flattenHeaders(rs.headers.map);
+    } on DioException catch (err) {
+      if (CancelToken.isCancel(err)) throw _cancelled;
+      problems.add((DownloadProblem.ofDio(err), err.response?.statusCode));
+      details.add('app: ${DownloadProblem.detailOfDio(err)}');
+    }
+    final problem = DownloadProblem.mostTelling(problems.map((p) => p.$1));
+    final statusCode = problems.firstWhere((p) => p.$1 == problem).$2;
+    loggy.warning('profile download failed: ${problem.name}; ${details.join('; ')}');
+    throw ProfileFailure.download(problem, statusCode: statusCode, detail: details.join('\n'));
+  }
 
   /// A header with one value as a string, with more as a list.
   static Map<String, dynamic> _flattenHeaders(Map<String, List<String>> headers) =>
