@@ -28,8 +28,16 @@ import 'package:hiddify/gen/assets.gen.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 /// His artwork for the two states he designed, drawn at the button's own size.
-const _artConnected = 'assets/images/connect_connected.webp';
+///
+/// The connected face comes as two layers he made: the disc with its glow, and the thin orbit ring
+/// with its tick marks, node dots and connector lines. The disc stays still and his ring turns over
+/// it, so nothing is cut and nothing is redrawn.
+const _artDisc = 'assets/images/connect_disc.webp';
+const _artRing = 'assets/images/connect_ring.webp';
 const _artDisconnected = 'assets/images/connect_disconnected.webp';
+
+/// One turn of his ring round the disc: slow enough to read as alive, not as a spinner.
+const _turnSeconds = 60.0;
 
 /// What the button shows, one value per look.
 enum _Look { loading, disconnected, connecting, waiting, noProxies, connected, hotReloading, disconnecting, failed }
@@ -151,11 +159,10 @@ class ConnectionButton extends HookConsumerWidget {
       // Kaser: the two faces he designed, one per connection state. The rest of the looks keep the
       // drawn button: the light on it is what says connecting, and amber or blue what says the
       // tunnel is up but the check is not answering.
-      artwork: switch (look) {
-        _Look.disconnected => _artDisconnected,
-        _Look.connected when !degraded && !hopPending => _artConnected,
-        _ => null,
-      },
+      artwork: look == _Look.disconnected ? _artDisconnected : null,
+      // his ring turns over his disc while the tunnel is up; the states that are up but not
+      // answering keep the drawn button, whose colour says what is wrong
+      spin: look == _Look.connected && !degraded && !hopPending,
       // reduce animations stills only the light flowing round the button while connected; the
       // radar, the connecting and disconnecting waves keep moving. The system's reduce motion
       // stills the whole button.
@@ -245,6 +252,7 @@ class _ConnectionButton extends HookWidget {
     required this.image,
     required this.useImage,
     required this.artwork,
+    required this.spin,
     required this.reduceFlow,
   });
 
@@ -278,6 +286,9 @@ class _ConnectionButton extends HookWidget {
 
   /// The face he drew for this state; null for the looks that keep the drawn button.
   final String? artwork;
+
+  /// His ring turns over his disc: the connected face, built from his two layers.
+  final bool spin;
 
   /// Reduce animations: while connected, the light round the button stands still, as it was when
   /// it stopped, and only steps with the traffic; the logo stops breathing once it has settled.
@@ -440,27 +451,32 @@ class _ConnectionButton extends HookWidget {
                     children: [
                       // his artwork covers the face and its light in the two states he designed; the
                       // other looks keep the drawn button and the light that says what it is doing
-                      if (artwork case final face?)
+                      if (spin)
                         Positioned.fill(
                           child: IgnorePointer(
                             child: Stack(
                               fit: StackFit.expand,
                               children: [
-                                Image.asset(face, fit: BoxFit.contain),
-                                // Kaser: the ring he drew stays exactly where it is; a light travels
-                                // round it once a minute and each node lights as it passes, so the
-                                // face reads as alive without moving one pixel of his artwork.
-                                if (look == _Look.connected || look == _Look.noProxies)
-                                  ValueListenableBuilder(
-                                    valueListenable: frame,
-                                    builder: (context, _, _) => CustomPaint(
-                                      painter: _RingSweepPainter(
-                                        phase: still || flowStill ? 0 : (now() % _RingSweepPainter.period) / _RingSweepPainter.period,
-                                      ),
-                                    ),
+                                // his disc, still, with the stars showing through it
+                                Image.asset(_artDisc, fit: BoxFit.contain),
+                                // his own ring, ticks, nodes and connector lines, turning over it
+                                ValueListenableBuilder(
+                                  valueListenable: frame,
+                                  builder: (context, _, _) => Transform.rotate(
+                                    angle: still || flowStill
+                                        ? 0
+                                        : (now() % _turnSeconds) / _turnSeconds * 2 * math.pi,
+                                    child: Image.asset(_artRing, fit: BoxFit.contain),
                                   ),
+                                ),
                               ],
                             ),
+                          ),
+                        )
+                      else if (artwork case final face?)
+                        Positioned.fill(
+                          child: IgnorePointer(
+                            child: Image.asset(face, fit: BoxFit.contain),
                           ),
                         )
                       else
@@ -596,73 +612,6 @@ class _ConnectionButton extends HookWidget {
       ],
     );
   }
-}
-
-/// A light travelling round the ring he drew, and the node dots lighting as it passes.
-///
-/// Nothing of his artwork moves: the ring, the ticks, the nodes and the connector lines stay
-/// exactly where he put them, and this only adds a glow on top of them. The ring's radius, the
-/// node angles and the two colours are measured off his connected artwork (the orbit sits at
-/// 0.4356 of the canvas, nodes at 44, 134, 180, 224 and 314 degrees, teal on the left and cyan on
-/// the right), so the light runs along the ring rather than near it.
-class _RingSweepPainter extends CustomPainter {
-  const _RingSweepPainter({required this.phase});
-
-  /// Seconds for one turn round the ring: slow enough to read as alive, not as a spinner.
-  static const period = 60.0;
-
-  /// Where his orbit sits, as a share of the artwork's square.
-  static const _ring = .4356;
-
-  /// His node dots, in degrees, measured from the artwork.
-  static const _nodes = [44.0, 134.0, 180.0, 224.0, 314.0];
-
-  /// 0 at the start of a turn, 1 when it comes round.
-  final double phase;
-
-  static const _left = Color(0xFF2B8F7F);
-  static const _right = Color(0xFF26A0B0);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final centre = size.center(Offset.zero);
-    final radius = size.shortestSide * _ring;
-    final turn = phase * 2 * math.pi;
-    final rect = Rect.fromCircle(center: centre, radius: radius);
-
-    // the light itself: a short arc that fades in behind the head
-    final head = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeWidth = size.shortestSide * .013
-      ..maskFilter = MaskFilter.blur(BlurStyle.normal, size.shortestSide * .012)
-      ..shader = SweepGradient(
-        startAngle: turn - 1.1,
-        endAngle: turn,
-        colors: [_left.withValues(alpha: 0), _left.withValues(alpha: .75)],
-      ).createShader(rect);
-    canvas.drawArc(rect, turn - 1.1, 1.1, false, head);
-
-    // a node lights as the head goes past it, and dims again behind
-    for (final degrees in _nodes) {
-      final at = degrees * math.pi / 180;
-      var gap = at - turn;
-      gap = (gap + math.pi) % (2 * math.pi) - math.pi;
-      final lit = math.exp(-(gap * gap) / (2 * .22 * .22));
-      if (lit < .03) continue;
-      final dot = centre + Offset(math.cos(at), math.sin(at)) * radius;
-      canvas.drawCircle(
-        dot,
-        size.shortestSide * .034,
-        Paint()
-          ..color = _right.withValues(alpha: .5 * lit)
-          ..maskFilter = MaskFilter.blur(BlurStyle.normal, size.shortestSide * .018),
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _RingSweepPainter old) => old.phase != phase;
 }
 
 /// The light's own clock and the traffic it shows, which go on only while the light moves.
