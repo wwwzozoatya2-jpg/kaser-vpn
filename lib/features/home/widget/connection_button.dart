@@ -27,6 +27,10 @@ import 'package:hiddify/features/stats/notifier/stats_notifier.dart';
 import 'package:hiddify/gen/assets.gen.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+/// His artwork for the two states he designed, drawn at the button's own size.
+const _artConnected = 'assets/images/connect_connected.webp';
+const _artDisconnected = 'assets/images/connect_disconnected.webp';
+
 /// What the button shows, one value per look.
 enum _Look { loading, disconnected, connecting, waiting, noProxies, connected, hotReloading, disconnecting, failed }
 
@@ -282,10 +286,6 @@ class _ConnectionButton extends HookWidget {
 
   static const _size = 162.0;
 
-  /// His artwork for the two states he designed, drawn at the button's own size.
-  static const _artConnected = 'assets/images/connect_connected.webp';
-  static const _artDisconnected = 'assets/images/connect_disconnected.webp';
-
   /// Room round the button for its light.
   static const _glow = 110.0;
 
@@ -443,11 +443,7 @@ class _ConnectionButton extends HookWidget {
                       if (artwork case final face?)
                         Positioned.fill(
                           child: IgnorePointer(
-                            child: Image.asset(
-                              face,
-                              fit: BoxFit.contain,
-                              filterQuality: FilterQuality.medium,
-                            ),
+                            child: Image.asset(face, fit: BoxFit.contain),
                           ),
                         )
                       else
