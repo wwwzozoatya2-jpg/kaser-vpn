@@ -180,6 +180,10 @@ flutter:
     - assets/images/connect_norouz.PNG
     - assets/images/disconnect_norouz.PNG
     - assets/images/world_map.png
+    # Kaser: his own design set, the starfield behind the home screen and the two connect faces
+    - assets/images/home_starfield.jpg
+    - assets/images/connect_connected.webp
+    - assets/images/connect_disconnected.webp
     - assets/images/source/ic_launcher_border.png
     - assets/router_mode.ps1
 
