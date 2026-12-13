@@ -518,6 +518,9 @@ splash-art:
 		echo "fetching the launch art from $(SPLASH_URL)"; \
 		curl -fL --retry 5 --retry-delay 5 --retry-all-errors "$(SPLASH_URL)" -o assets/images/splash_final.png; \
 	fi
+	@# the same file where Android draws the launch window from: the window background is the art,
+	@# painted by the platform before any Flutter code runs, so the launch cannot depend on Dart timing
+	@if [ -f assets/images/splash_final.png ]; then cp assets/images/splash_final.png android/app/src/main/res/drawable-nodpi/launch_art.png; fi
 
 android-libs:
 	$(MKDIR) $(ANDROID_OUT) || echo Folder already exists. Skipping...
