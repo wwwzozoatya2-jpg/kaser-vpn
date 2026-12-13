@@ -167,8 +167,6 @@ flutter:
     # - assets/core/geosite.db
     - assets/images/logo.svg
     - assets/images/kaser_icon.png
-    # his approved launch art, exactly the file he sent (no re-encode)
-    - assets/images/splash_final.png
     - assets/images/tray_icon.ico
     - assets/images/tray_icon.png
     - assets/images/tray_icon_dark.ico
