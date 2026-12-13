@@ -79,3 +79,6 @@ windows/sign.cer
 /key.pem
 /sign.pfx
 .ci-secrets-export/
+
+# the launch art, copied out of assets/images by make splash-art
+android/app/src/main/res/drawable-nodpi/launch_art.png
