@@ -1,3 +1,4 @@
+import 'package:fpdart/fpdart.dart';
 import 'package:hiddify/core/app_info/app_info_provider.dart';
 import 'package:hiddify/core/localization/locale_preferences.dart';
 import 'package:hiddify/core/model/environment.dart';
@@ -55,10 +56,14 @@ class AppUpdateNotifier extends _$AppUpdateNotifier with AppLogger {
       loggy.debug("custom update checkers are not allowed for [${appInfo.release.name}] release");
       return state = const AppUpdateState.disabled();
     }
-    return ref
+    final either = await ref
         .read(appUpdateRepositoryProvider)
         .getLatestVersion(includePreReleases: ref.read(Preferences.betaUpdates))
-        .match(
+        .run()
+        // the repository bounds its own attempts; this is the backstop, so the row on the About
+        // screen can never be left spinning
+        .timeout(const Duration(seconds: 20), onTimeout: () => left(const AppUpdateFailure.unexpected()));
+    return either.match(
           (err) {
             loggy.warning("failed to get latest version", err);
             return state = AppUpdateState.error(err);
@@ -86,8 +91,7 @@ class AppUpdateNotifier extends _$AppUpdateNotifier with AppLogger {
               return state = AppUpdateState.error(AppUpdateFailure.unexpected(error, stackTrace));
             }
           },
-        )
-        .run();
+        );
   }
 
   PreferencesEntry<int, dynamic> get _lastCheckPref => PreferencesEntry(
@@ -103,8 +107,16 @@ class AppUpdateNotifier extends _$AppUpdateNotifier with AppLogger {
     if (!ref.read(appInfoProvider).requireValue.release.allowCustomUpdateChecker) return null;
     final now = DateTime.now().millisecondsSinceEpoch;
     if (now - _lastCheckPref.read() < const Duration(days: 1).inMilliseconds) return null;
-    await _lastCheckPref.write(now);
-    return switch (await check()) {
+    final answer = await check();
+    final answered = answer is AppUpdateStateAvailable || answer is AppUpdateStateNotAvailable;
+    // a check that got an answer holds for a day; one that failed is worth another try in an
+    // hour, so a bad network does not hide an update until tomorrow
+    await _lastCheckPref.write(
+      answered
+          ? now
+          : now - const Duration(days: 1).inMilliseconds + const Duration(hours: 1).inMilliseconds,
+    );
+    return switch (answer) {
       AppUpdateStateAvailable(:final versionInfo) => versionInfo,
       _ => null,
     };
