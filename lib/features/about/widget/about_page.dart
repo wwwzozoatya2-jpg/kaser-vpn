@@ -51,11 +51,21 @@ class AboutPage extends HookConsumerWidget {
       if (appInfo.release.allowCustomUpdateChecker)
         ListTile(
           title: Text(t.pages.about.checkForUpdate),
+          // the row says what the check found, or that it could not check: a check that never
+          // answers used to leave this spinning with nothing to read
+          subtitle: switch (appUpdate) {
+            AppUpdateStateAvailable(:final versionInfo) ||
+            AppUpdateStateIgnored(:final versionInfo) => Text(t.pages.about.updateAvailable(versionInfo.version)),
+            AppUpdateStateNotAvailable() => Text(t.pages.about.notAvailableMsg),
+            AppUpdateStateError(:final error) => Text(t.presentShortError(error)),
+            _ => null,
+          },
           trailing: switch (appUpdate) {
             AppUpdateStateChecking() => const SizedBox(width: 24, height: 24, child: CircularProgressIndicator()),
             _ => const Icon(FluentIcons.arrow_sync_24_regular),
           },
           onTap: () async {
+            if (appUpdate is AppUpdateStateChecking) return;
             await ref.read(appUpdateNotifierProvider.notifier).check();
           },
         ),
