@@ -55,7 +55,8 @@ class AboutPage extends HookConsumerWidget {
           // answers used to leave this spinning with nothing to read
           subtitle: switch (appUpdate) {
             AppUpdateStateAvailable(:final versionInfo) ||
-            AppUpdateStateIgnored(:final versionInfo) => Text(t.pages.about.updateAvailable(versionInfo.version)),
+            AppUpdateStateIgnored(:final versionInfo) =>
+              Text(t.pages.about.updateAvailable(version: versionInfo.version)),
             AppUpdateStateNotAvailable() => Text(t.pages.about.notAvailableMsg),
             AppUpdateStateError(:final error) => Text(t.presentShortError(error)),
             _ => null,
