@@ -56,10 +56,6 @@ ifeq ($(strip $(ANDROID_CORE_URL)),)
 ANDROID_CORE_URL=$(CORE_URL)
 endif
 
-# The launch art he approved is kept as a release asset (GitHub's web uploader renames files on the
-# way in, a release asset keeps its name). Fetched into the assets before the build, like the core.
-SPLASH_URL=$(strip $(shell cat .splash-url 2>/dev/null))
-
 ifeq ($(CHANNEL),prod)
 	CORE_URL=https://github.com/hiddify/hiddify-core/releases/download/v$(core.version)
 else
@@ -105,7 +101,7 @@ prepare:
 	@echo    make macos-prepare
 	@echo    make ios-prepare
 
-common-prepare:  splash-art get gen translate
+common-prepare:  get gen translate
 windows-prepare: common-prepare windows-libs
 	
 ios-prepare: common-prepare ios-libs 
@@ -512,15 +508,6 @@ ios-validate:
 
 ios-simulator-validate:
 	flutter build ios --simulator --debug --target $(TARGET) $(BUILD_ARGS)
-
-splash-art:
-	@if [ -n "$(SPLASH_URL)" ] && [ ! -f assets/images/splash_final.png ]; then \
-		echo "fetching the launch art from $(SPLASH_URL)"; \
-		curl -fL --retry 5 --retry-delay 5 --retry-all-errors "$(SPLASH_URL)" -o assets/images/splash_final.png; \
-	fi
-	@# the same file where Android draws the launch window from: the window background is the art,
-	@# painted by the platform before any Flutter code runs, so the launch cannot depend on Dart timing
-	@if [ -f assets/images/splash_final.png ]; then cp assets/images/splash_final.png android/app/src/main/res/drawable-nodpi/launch_art.png; fi
 
 android-libs:
 	$(MKDIR) $(ANDROID_OUT) || echo Folder already exists. Skipping...
