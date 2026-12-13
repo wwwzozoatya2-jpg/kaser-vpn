@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
+import 'package:go_router/go_router.dart';
 import 'package:flutter_native_splash/flutter_native_splash.dart';
 import 'package:hiddify/utils/platform_utils.dart';
 import 'package:hiddify/utils/custom_loggers.dart';
@@ -203,4 +204,82 @@ class _LaunchArtState extends State<LaunchArt> {
       ),
     );
   }
+}
+
+/// How long the art stays up on an open.
+const launchHold = Duration(milliseconds: 1000);
+
+/// Whether coming back to the app from the background counts as an open.
+const launchOnWarmReturn = true;
+
+/// A return from the background only counts as an open when the app was away this long, so a
+/// permission dialog, the VPN consent sheet or a share sheet does not put the art back in front
+/// of him mid-use.
+const launchAwayThreshold = Duration(seconds: 5);
+
+/// Set once the router has built the app's real screens, so the launch screen knows there is
+/// somewhere to hand over to. It is a plain notifier rather than a provider so the launch screen
+/// depends on nothing but the router's word.
+final appRoutesReady = ValueNotifier<bool>(false);
+
+/// The app's first screen: the launch art, held for [launchHold] and not a moment less.
+///
+/// This is a route, and the router starts on it, so the home screen is not built at all until
+/// the splash lets it: there is no frame in which the app can appear behind or instead of the
+/// art. The hold starts on the frame the art is actually on screen (its first painted frame, not
+/// the moment the page was created) and always runs its full length, so a fast start, a slow
+/// start and a start where everything is warm all look the same.
+///
+/// The art is drawn here and by the launch cover above the router ([NativeSplash.cover]), which
+/// is the layer that fades it away over the app. Both draw the same decoded image, so the
+/// hand-over is one fade of one picture.
+class SplashPage extends StatefulWidget {
+  const SplashPage({super.key});
+
+  @override
+  State<SplashPage> createState() => _SplashPageState();
+}
+
+class _SplashPageState extends State<SplashPage> {
+  Timer? _hold;
+  bool _painted = false;
+  bool _held = false;
+  bool _handedOver = false;
+
+  @override
+  void initState() {
+    super.initState();
+    appRoutesReady.addListener(_handOver);
+    // the art is on screen for the first time on the frame after this one: the hold starts
+    // there, so it can never be spent before the picture is up
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _painted = true;
+      _hold = Timer(launchHold, () {
+        _held = true;
+        _handOver();
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    appRoutesReady.removeListener(_handOver);
+    _hold?.cancel();
+    super.dispose();
+  }
+
+  void _handOver() {
+    if (_handedOver || !mounted || !_painted || !_held) return;
+    // the real screen has to exist before the art leaves, so the fade lands on the app and not
+    // on an empty router
+    if (!appRoutesReady.value) return;
+    _handedOver = true;
+    context.go('/home');
+    // home paints under the art, then the art fades away: one hand-over, no flash between
+    WidgetsBinding.instance.addPostFrameCallback((_) => NativeSplash.remove());
+  }
+
+  @override
+  Widget build(BuildContext context) => const LaunchArt();
 }
