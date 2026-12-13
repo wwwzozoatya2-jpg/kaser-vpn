@@ -15,7 +15,6 @@ import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/core/notification/in_app_notification_controller.dart';
 import 'package:hiddify/core/preferences/general_preferences.dart';
 import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
-import 'package:hiddify/core/widget/native_splash.dart';
 import 'package:hiddify/core/router/go_router/go_router_notifier.dart';
 import 'package:hiddify/core/router/go_router/helper/active_breakpoint_notifier.dart';
 import 'package:hiddify/core/theme/app_theme.dart';
@@ -286,28 +285,14 @@ class App extends HookConsumerWidget with WidgetsBindingObserver, PresLogger {
       // nothing up again: doing it on every focus change reconnected to the core, reloaded what
       // watches it, and made the home page blink.
       var away = true;
-      var awayAt = DateTime.now();
-      var ran = false;
       void handle(AppLifecycleState state) {
         loggy.info("app state: $state");
-        if (state == AppLifecycleState.hidden || state == AppLifecycleState.paused) {
-          away = true;
-          awayAt = DateTime.now();
-        }
+        if (state == AppLifecycleState.hidden || state == AppLifecycleState.paused) away = true;
         if (state == AppLifecycleState.paused) onPause(ref);
         if (state == AppLifecycleState.resumed && away) {
           away = false;
-          final awayFor = DateTime.now().difference(awayAt);
           onResume(ref);
-          // A warm start: the process never died, so nothing in the start-up path runs again and
-          // the launch screen would never be seen. The launch screen is a route now, so opening
-          // the app again puts the same hold in front of the same art. A dialog or the
-          // notification shade does not count: only a real trip to the background does.
-          if (ran && launchOnWarmReturn && awayFor >= launchAwayThreshold) {
-            ref.read(goRouterNotiferProvider).go('/splash');
-          }
         }
-        ran = true;
       }
 
       final initial = WidgetsBinding.instance.lifecycleState;
