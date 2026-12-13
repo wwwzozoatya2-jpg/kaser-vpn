@@ -113,18 +113,17 @@ void main() {
     expect(find.text('home'), findsOneWidget);
   });
 
-  testWidgets('it waits for the app to have somewhere to go', (tester) async {
+  testWidgets('it gives the app a moment, then goes on without it', (tester) async {
     appRoutesReady.value = false;
     await _start(tester);
 
-    // the hold is long over, but the app has not built its real screens yet
-    await tester.pump(launchHold + const Duration(milliseconds: 500));
-    expect(find.text('home'), findsNothing, reason: 'still on the splash');
-    expect(find.byType(LaunchArt), findsOneWidget);
+    // the hold is up and the app has not built its real screens yet: the splash waits a moment
+    await tester.pump(launchHold + const Duration(milliseconds: 100));
+    expect(find.text('home'), findsNothing, reason: 'still on the splash inside the grace');
 
-    appRoutesReady.value = true;
+    // past the grace it hands over anyway: the splash must never add time to the start-up
+    await tester.pump(const Duration(milliseconds: 500));
     await tester.pump();
-    await tester.pump();
-    expect(find.text('home'), findsOneWidget, reason: 'handed over as soon as it could');
+    expect(find.text('home'), findsOneWidget);
   });
 }
