@@ -113,8 +113,19 @@ class DioHttpClient with InfraLogger {
     String? userAgent,
     ({String username, String password})? credentials,
     bool proxyOnly = false,
+    // straight out, without the local port and without the probe that waits on it: for the one
+    // retry of a call the tunnel has already failed to answer
+    bool directOnly = false,
+    Map<String, String>? headers,
     ResponseType? responseType,
   }) async {
+    if (directOnly) {
+      return _dio["direct"]!.get<T>(
+        url,
+        cancelToken: cancelToken,
+        options: _options(url, userAgent: userAgent, credentials: credentials, headers: headers, responseType: responseType),
+      );
+    }
     // in VPN mode the local port is closed, and the VPN carries the request instead
     final portOpen = await isPortOpen("127.0.0.1", port);
     final mode = proxyOnly && portOpen
@@ -165,6 +176,7 @@ class DioHttpClient with InfraLogger {
     String url, {
     String? userAgent,
     ({String username, String password})? credentials,
+    Map<String, String>? headers,
     ResponseType? responseType,
   }) {
     final uri = Uri.parse(url);
@@ -186,8 +198,7 @@ class DioHttpClient with InfraLogger {
       headers: {
         "User-Agent": userAgent ?? this.userAgent,
         if (basicAuth != null) "authorization": basicAuth,
-        // "Accept": "application/json",
-        // "Content-Type": "application/json",
+        ...?headers,
       },
     );
   }
