@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:hiddify/core/widget/native_splash.dart';
 import 'package:hiddify/core/router/go_router/refresh_listenable.dart';
 import 'package:hiddify/core/router/secure_screen.dart';
 import 'package:hiddify/core/router/go_router/routing_config_notifier.dart';
+import 'package:hiddify/core/widget/native_splash.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'go_router_notifier.g.dart';
@@ -18,12 +18,14 @@ class GoRouterNotifer extends _$GoRouterNotifer {
   GoRouter build() {
     ref.listen(routingConfigNotifierProvider, (_, next) {
       rConfig.value = next;
-      // the real screens exist now: the launch screen may hand over when its hold is up. The
-      // art is not faded here — the launch screen owns that, so a fast start cannot cut it short.
-      if (!identical(next, loadingConfig)) appRoutesReady.value = true;
+      // the loading route is a blank page until the layout is known: the native splash stays over it, and
+      // goes after the first frame of the real routes
+      if (!identical(next, loadingConfig)) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => NativeSplash.remove());
+      }
     });
     final router = GoRouter.routingConfig(
-      initialLocation: '/splash',
+      initialLocation: '/home',
       navigatorKey: rootNavKey,
       routingConfig: rConfig,
       refreshListenable: RefreshListenable(ref),
