@@ -89,6 +89,7 @@ abstract final class NativeSplash {
   /// The art has painted. The fade may not start before this.
   @visibleForTesting
   static void markPainted() {
+    if (_paintedAt == null) _log.info("launch: art painted");
     _paintedAt ??= DateTime.now();
     if (_removeRequested) _showing.value = false;
   }
@@ -241,9 +242,15 @@ class SplashPage extends StatefulWidget {
 }
 
 class _SplashPageState extends State<SplashPage> {
+  /// How long the launch screen may wait for the app's real screens once its hold is up. It is
+  /// short on purpose: the splash is a moment, never a delay added to the app's start-up.
+  static const _routerGrace = Duration(milliseconds: 400);
+
   Timer? _hold;
+  Timer? _grace;
   bool _painted = false;
   bool _held = false;
+  bool _waited = false;
   bool _handedOver = false;
 
   @override
@@ -266,14 +273,19 @@ class _SplashPageState extends State<SplashPage> {
   void dispose() {
     appRoutesReady.removeListener(_handOver);
     _hold?.cancel();
+    _grace?.cancel();
     super.dispose();
   }
 
   void _handOver() {
     if (_handedOver || !mounted || !_painted || !_held) return;
-    // the real screen has to exist before the art leaves, so the fade lands on the app and not
-    // on an empty router
-    if (!appRoutesReady.value) return;
+    // the real screen should exist before the art leaves, so the fade lands on the app and not on
+    // an empty router — but only for a moment: past that the app goes on without it
+    if (!appRoutesReady.value && !_waited) {
+      _waited = true;
+      _grace = Timer(_routerGrace, _handOver);
+      return;
+    }
     _handedOver = true;
     context.go('/home');
     // home paints under the art, then the art fades away: one hand-over, no flash between
