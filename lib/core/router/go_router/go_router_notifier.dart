@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:hiddify/core/launch/launch_config.dart';
+import 'package:hiddify/core/widget/native_splash.dart';
 import 'package:hiddify/core/router/go_router/refresh_listenable.dart';
 import 'package:hiddify/core/router/secure_screen.dart';
 import 'package:hiddify/core/router/go_router/routing_config_notifier.dart';
