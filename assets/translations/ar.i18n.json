@@ -408,7 +408,9 @@
       "termsAndConditions": "الشروط والأحكام",
       "privacyPolicy": "سياسة الخصوصية",
       "reportProblem": "الإبلاغ عن مشكلة",
-      "reportProblemMsg": "أرسل السجلات وحالة التطبيق إلى المطورين"
+      "reportProblemMsg": "أرسل السجلات وحالة التطبيق إلى المطورين",
+      "checkFailed": "تعذّر التحقق من التحديثات. اضغط للمحاولة مرة أخرى.",
+      "updateAvailable": "الإصدار ${version} متوفر"
     },
     "settings": {
       "title": "الإعدادات",
@@ -1559,6 +1561,7 @@
     "psiphon": {
       "missingLicense": "رخصة Psiphon مطلوبة",
       "missingLicenseMsg": "يستخدم هذا الملف الشخصي Psiphon. وافق على رخصة Psiphon للمتابعة."
-    }
+    },
+    "updateRateLimited": "GitHub يحدّ من طلبات التحقق الآن. حاول بعد بضع دقائق."
   }
 }
