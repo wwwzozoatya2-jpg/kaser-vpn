@@ -15,6 +15,7 @@ import 'package:hiddify/features/app_based_routing/model/pkg_flag.dart';
 import 'package:hiddify/features/app_based_routing/overview/app_based_routing_notifier.dart';
 import 'package:hiddify/features/app_based_routing/overview/app_list_notifier.dart';
 import 'package:hiddify/features/app_based_routing/overview/auto_selection_notifier.dart';
+import 'package:hiddify/features/route_rules/model/adult_list_status.dart';
 import 'package:hiddify/features/route_rules/model/family_block_level.dart';
 import 'package:hiddify/features/route_rules/notifier/rules_notifier.dart';
 import 'package:hiddify/features/route_rules/widget/rule_tile.dart';
@@ -487,6 +488,22 @@ class _AutoSelectionIssue extends StatelessWidget {
   }
 }
 
+/// One honest line about the adult block: what is in force right now, and whether the hosted list
+/// was reached. It never claims protection the app cannot see, and it is written for a family
+/// member reading Arabic, not for a network engineer.
+String _familyLine(AsyncValue<AdultListStatus> status) {
+  final value = status.valueOrNull;
+  if (value == null) return 'حظر المواقع غير اللائقة شغّال، والقائمة المدمجة تعمل من أول تشغيل';
+  if (!value.reached) {
+    return 'الحظر شغّال بالقائمة المحفوظة على الجهاز. تعذّر التحقق من تحديث القائمة الآن.';
+  }
+  final changed = value.changedAt;
+  if (changed == null) return 'الحظر شغّال بالقائمة المدمجة. القائمة الكاملة تُحمَّل أول مرة يتصل فيها التطبيق.';
+  final days = DateTime.now().difference(changed).inDays;
+  final when = days <= 0 ? 'اليوم' : 'قبل $days يوم';
+  return 'الحظر شغّال. آخر تحديث للقائمة: $when.';
+}
+
 /// Options for every rule, so they head the rules and can't be moved.
 class _PinnedOptions extends ConsumerWidget {
   const _PinnedOptions();
@@ -502,7 +519,7 @@ class _PinnedOptions extends ConsumerWidget {
         // Kaser: family protection first; Arabic, like the rest of the Kaser interface
         _MenuOption(
           title: 'حماية العائلة',
-          subtitle: 'حظر الإعلانات والمواقع غير اللائقة على كل أجهزة العائلة',
+          subtitle: _familyLine(ref.watch(adultListStatusProvider)),
           selected: ref.watch(ConfigOptions.familyBlockLevel),
           choices: FamilyBlockLevel.values,
           present: (value) => value.presentName,
