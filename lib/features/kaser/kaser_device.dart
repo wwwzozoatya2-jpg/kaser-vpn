@@ -26,6 +26,7 @@ const String kKaserWorkerHost = 'kaser-vpn.www-zozoatya.workers.dev';
 const _kIdKey = 'kaser_device_id';
 const _kTokenKey = 'kaser_device_token';
 const _kVersionKey = 'kaser_cfg_version';
+const _kApprovedKey = 'kaser_device_approved';
 
 /// How often the app asks the worker whether the configs changed while it runs.
 const kKaserVersionPoll = Duration(minutes: 20);
@@ -57,6 +58,27 @@ final kaserIdentityProvider = FutureProvider<KaserIdentity>((ref) async {
 });
 
 String kaserSubUrl(KaserIdentity identity) => '$kKaserWorkerBase/sub?id=${identity.id}&token=${identity.token}';
+
+/// Whether the worker serves this device, i.e. the admin has approved it. null until the
+/// stored answer is read. This, not which profile happens to be active, decides the
+/// "معرّفك" card: a device that is approved stays approved when the user runs his own
+/// external config, so the card has no business coming back.
+final kaserApprovedProvider = StateProvider<bool?>((ref) => null);
+
+/// Reads the last known answer from the device.
+Future<void> kaserLoadApproved(WidgetRef ref) async {
+  final prefs = await SharedPreferences.getInstance();
+  ref.read(kaserApprovedProvider.notifier).state = prefs.getBool(_kApprovedKey);
+}
+
+Future<void> _kaserSetApproved(WidgetRef ref, bool value) async {
+  final prefs = await SharedPreferences.getInstance();
+  await prefs.setBool(_kApprovedKey, value);
+  ref.read(kaserApprovedProvider.notifier).state = value;
+}
+
+/// The worker answers an unapproved device with 403, and says so in the body.
+bool _kaserUnapproved(Object error) => error is DioException && error.response?.statusCode == 403;
 
 /// Registers the device with the worker (idempotent) and makes sure the built-in
 /// Kaser profile exists and is refreshed. Failures are swallowed: the last good
@@ -95,7 +117,11 @@ Future<bool> _kaserRefresh(WidgetRef ref, KaserIdentity identity) async {
       )
       .run();
   final ok = result.isRight();
-  if (ok) await _kaserStoreCurrentVersion(identity);
+  if (ok) {
+    // the worker served this device: it is approved
+    await _kaserSetApproved(ref, true);
+    await _kaserStoreCurrentVersion(identity);
+  }
   return ok;
 }
 
@@ -125,6 +151,7 @@ Future<void> kaserCheckVersion(WidgetRef ref) async {
     );
     final data = res.data;
     if (data == null || data['ok'] != true) return;
+    await _kaserSetApproved(ref, true);
     unawaited(kaserPanelGroupsStore(data['groups']));
     final v = data['v'];
     if (v is! int) return;
@@ -133,16 +160,20 @@ Future<void> kaserCheckVersion(WidgetRef ref) async {
     if (v > seen) {
       if (await _kaserRefresh(ref, identity)) await prefs.setInt(_kVersionKey, v);
     }
-  } catch (_) {
-    // offline — next poll tries again
+  } catch (e) {
+    // offline — next poll tries again; a 403 means the admin revoked this device, so the
+    // card comes back and he can send the ID again
+    if (_kaserUnapproved(e)) await _kaserSetApproved(ref, false);
   }
 }
 
 /// The friendly "معرّفك" card shown on the home page: the device ID with copy/share,
-/// so the user sends it to the admin once. Shown only while the device is NOT activated
-/// yet (owner decision, v1.0.41): after activation the home screen stays clean and the
-/// ID stays reachable under Settings > General. The widget stays mounted either way so
-/// its setup/version-polling hooks keep running.
+/// so the user sends it to the admin once. Shown only while the worker does not serve
+/// this device yet (owner decision, v1.0.41), which is the admin's answer about the
+/// device, not which profile is active: once approved the home screen stays clean even
+/// when the user switches to his own external config, and the ID stays reachable under
+/// Settings > General. The widget stays mounted either way so its setup/version-polling
+/// hooks keep running.
 class KaserDeviceCard extends HookConsumerWidget {
   const KaserDeviceCard({super.key});
 
@@ -153,10 +184,10 @@ class KaserDeviceCard extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final identity = ref.watch(kaserIdentityProvider);
-    final activeProfile = ref.watch(activeProfileProvider).value;
 
     useEffect(() {
       final ref2 = ref;
+      Future.microtask(() => kaserLoadApproved(ref2));
       Future.microtask(() => kaserEnsureSetup(ref2));
       // fast propagation: re-check the config version while the app runs and every
       // time it comes back to the foreground; the download only happens on a change
@@ -172,14 +203,12 @@ class KaserDeviceCard extends HookConsumerWidget {
       };
     }, const []);
 
-    final activated = switch (activeProfile) {
-      RemoteProfileEntity(:final url) => url.contains(kKaserWorkerHost),
-      _ => false,
-    };
-
-    // Activated: clean home, no card. The hooks above already ran, so enrollment and
-    // version polling keep working while nothing is rendered.
-    if (activated) return const SizedBox.shrink();
+    // Approved: clean home, no card, whatever profile he runs. The hooks above already ran,
+    // so enrollment and version polling keep working while nothing is rendered. Unknown
+    // until the stored answer is read: render nothing rather than flash the card at a
+    // device that is already approved.
+    final approved = ref.watch(kaserApprovedProvider);
+    if (approved != false) return const SizedBox.shrink();
 
     return Directionality(
       textDirection: TextDirection.rtl,
