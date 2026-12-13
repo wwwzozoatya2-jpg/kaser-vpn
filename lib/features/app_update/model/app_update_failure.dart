@@ -11,10 +11,15 @@ sealed class AppUpdateFailure with _$AppUpdateFailure, Failure {
   @With<UnexpectedFailure>()
   const factory AppUpdateFailure.unexpected([Object? error, StackTrace? stackTrace]) = AppUpdateUnexpectedFailure;
 
+  /// GitHub answers an unauthenticated release feed with 403 once an IP has used its hour's
+  /// requests. It is worth its own message: nothing is broken, and it clears by itself.
+  const factory AppUpdateFailure.rateLimited() = AppUpdateRateLimitedFailure;
+
   @override
   ({String type, String? message}) present(TranslationsEn t) {
     return switch (this) {
-      AppUpdateUnexpectedFailure() => (type: t.errors.unexpected, message: null),
+      AppUpdateUnexpectedFailure() => (type: t.pages.about.checkFailed, message: null),
+      AppUpdateRateLimitedFailure() => (type: t.errors.updateRateLimited, message: null),
     };
   }
 }
