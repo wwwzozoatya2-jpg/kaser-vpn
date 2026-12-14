@@ -15,7 +15,6 @@ import 'package:hiddify/features/app_based_routing/model/pkg_flag.dart';
 import 'package:hiddify/features/app_based_routing/overview/app_based_routing_notifier.dart';
 import 'package:hiddify/features/app_based_routing/overview/app_list_notifier.dart';
 import 'package:hiddify/features/app_based_routing/overview/auto_selection_notifier.dart';
-import 'package:hiddify/features/route_rules/model/adult_list_status.dart';
 import 'package:hiddify/features/route_rules/model/family_block_level.dart';
 import 'package:hiddify/features/route_rules/notifier/rules_notifier.dart';
 import 'package:hiddify/features/route_rules/widget/rule_tile.dart';
@@ -488,28 +487,6 @@ class _AutoSelectionIssue extends StatelessWidget {
   }
 }
 
-/// One honest line about the adult block: what is in force right now, and whether the hosted list
-/// was reached. It never claims protection the app cannot see, and it is written for a family
-/// member reading Arabic, not for a network engineer.
-String _familyLine(AsyncValue<AdultListStatus> status) {
-  final value = status.valueOrNull;
-  // nothing known yet: only the built-in seed is certain, so say only that
-  if (value == null) return 'الحظر شغّال بقائمة مدمجة صغيرة. القائمة الكاملة لم تُحمَّل بعد.';
-  final changed = value.changedAt;
-  final days = changed == null ? null : DateTime.now().difference(changed).inDays;
-  final when = days == null ? '' : (days <= 0 ? 'اليوم' : 'قبل $days يوم');
-  // never downloaded: the seed is all there is, and the line must not suggest more
-  if (changed == null) {
-    return value.reached
-        ? 'الحظر شغّال بقائمة مدمجة صغيرة. القائمة الكاملة تُحمَّل أول مرة يتصل فيها التطبيق.'
-        : 'الحظر شغّال بقائمة مدمجة صغيرة فقط. لم تُحمَّل القائمة الكاملة بعد.';
-  }
-  // a list is on the device: say which one and how old, without pretending it is fresh
-  if (!value.reached) return 'الحظر شغّال بالقائمة المحفوظة. تعذّر التحقق من التحديث الآن، وآخر تحديث كان $when.';
-  if (days != null && days > 14) return 'الحظر شغّال بالقائمة المحفوظة، لكن آخر تحديث كان $when.';
-  return 'الحظر شغّال بالقائمة الكاملة. آخر تحديث: $when.';
-}
-
 /// Options for every rule, so they head the rules and can't be moved.
 class _PinnedOptions extends ConsumerWidget {
   const _PinnedOptions();
@@ -525,7 +502,7 @@ class _PinnedOptions extends ConsumerWidget {
         // Kaser: family protection first; Arabic, like the rest of the Kaser interface
         _MenuOption(
           title: 'حماية العائلة',
-          subtitle: _familyLine(ref.watch(adultListStatusProvider)),
+          subtitle: 'حظر الإعلانات والمواقع غير اللائقة على كل أجهزة العائلة',
           selected: ref.watch(ConfigOptions.familyBlockLevel),
           choices: FamilyBlockLevel.values,
           present: (value) => value.presentName,
