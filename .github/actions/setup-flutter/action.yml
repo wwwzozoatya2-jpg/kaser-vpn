@@ -26,6 +26,14 @@ inputs:
 runs:
   using: composite
   steps:
+    # The Flutter action unpacks the SDK with `unzip` from its bash script, and a Windows runner
+    # has none on PATH (Git Bash does not ship one), so every Windows job died there with
+    # "unzip: command not found". Chocolatey is on the image and its shims are already on PATH.
+    - name: Install unzip (Windows)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: choco install unzip --no-progress -y
+
     # Flutter publishes no Linux arm64 SDK archive, so arm64 uses the SDK git checkout that
     # `make linux-arm64-install-deps` makes in ~/develop/flutter.
     - name: Install Flutter
