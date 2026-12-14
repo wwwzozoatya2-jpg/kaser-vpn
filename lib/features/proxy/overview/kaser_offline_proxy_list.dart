@@ -4,6 +4,7 @@ import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/core/preferences/preferences_provider.dart';
 import 'package:hiddify/features/home/widget/kaser_config_groups.dart';
 import 'package:hiddify/features/home/widget/kaser_networks_list.dart';
+import 'package:hiddify/features/kaser/kaser_device.dart';
 import 'package:hiddify/features/profile/data/profile_data_providers.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -71,7 +72,13 @@ class KaserOfflineProxyList extends HookConsumerWidget {
     final tabs = ['الكل', for (final g in kaserGroupNames(groups, panelGroups)) '$kaserGroupPrefix$g'];
 
     final list = RefreshIndicator(
-      onRefresh: () => KaserProbe.run(items, minGap: Duration.zero),
+      // Pulling down re-tests the servers and asks the worker for the panel's groups in the
+      // same action, so a config added to a group in the panel shows under its tab at once
+      // instead of at the next version check.
+      onRefresh: () async {
+        await kaserCheckVersion(ref);
+        await KaserProbe.run(items, minGap: Duration.zero);
+      },
       child: ListView.separated(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.only(bottom: 24),
