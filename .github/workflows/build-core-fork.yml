@@ -68,12 +68,16 @@ jobs:
           cd hiddify-core
           python3 "$GITHUB_WORKSPACE/app/.github/scripts/patch_local_proxy_status.py"
           python3 "$GITHUB_WORKSPACE/app/.github/scripts/patch_log_rotation.py"
+          python3 "$GITHUB_WORKSPACE/app/.github/scripts/patch_family_dns.py"
+          echo "== the family patch is in"
+          grep -c "ruleSetUpdateInterval" v2/config/route_rules.go
+          grep -c "QueryType: badoption.Listable" v2/config/builder.go
           sudo apt-get update -qq
           sudo apt-get install -y -qq protobuf-compiler
           go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.8
           PATH="$(go env GOPATH)/bin:$PATH" protoc --go_out=. --go_opt=paths=source_relative v2/hcore/hcore.proto
           echo "== gofmt (empty is clean)"
-          gofmt -l v2/hcore/coreinfo.go hiddify-sing-box/protocol/mixed/inbound.go
+          gofmt -l v2/hcore/coreinfo.go hiddify-sing-box/protocol/mixed/inbound.go v2/config/route_rules.go v2/config/builder.go
           echo "== building the core package"
           go build ./v2/hcore
 
