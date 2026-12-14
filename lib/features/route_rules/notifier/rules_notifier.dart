@@ -11,7 +11,6 @@ import 'package:hiddify/core/model/region.dart';
 import 'package:hiddify/core/notification/in_app_notification_controller.dart';
 import 'package:hiddify/core/preferences/preferences_provider.dart';
 import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
-import 'package:hiddify/features/route_rules/model/adult_blocklist.dart';
 import 'package:hiddify/features/route_rules/model/family_block_level.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/hiddifycore/generated/v2/config/route_rule.pb.dart';
@@ -23,6 +22,8 @@ part 'rules_notifier.g.dart';
 const _geoUrl = 'https://raw.githubusercontent.com/hiddify/hiddify-geo/rule-set';
 const _geositeUrl = 'https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set';
 
+/// The mainstream sing-box rule-set mirror (updated daily); the adult list is not in hiddify-geo.
+const _metaGeoUrl = 'https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo';
 
 /// Marks the one-time family-safety migration done in [RulesNotifier.build].
 const _kFamilyBlockPref = 'kaser.family_block_v1';
@@ -160,13 +161,9 @@ enum BuiltinRule {
         '$_geoUrl/block/geoip-phishing.srs',
       ],
     ),
-    // Kaser: three layers in one rule. The seed and the keywords are inline, so they block on a
-    // first launch and with no connection; the two hosted lists are refreshed by the core.
     blockAdult => Rule(
       outbound: Outbound.block,
-      domainSuffixes: kAdultSeedSuffixes,
-      domainKeywords: kAdultKeywords,
-      ruleSets: [kAdultListUrl, kAdultExactListUrl],
+      ruleSets: ['$_metaGeoUrl/geosite/category-porn.srs'],
     ),
     bypassRegion => Rule(
       outbound: Outbound.direct,
@@ -191,8 +188,13 @@ enum BuiltinRule {
           '$_geoUrl/block/geoip-phishing.srs',
         ],
       )..name = key,
-      // the hosted list already carries far more than both upstream lists together
-      blockAdult => rule,
+      blockAdult => Rule(
+        outbound: Outbound.block,
+        ruleSets: [
+          '$_metaGeoUrl/geosite/category-porn.srs',
+          '$_geositeUrl/geosite-category-porn.srs',
+        ],
+      )..name = key,
       _ => rule,
     };
   }
@@ -254,15 +256,9 @@ class RulesNotifier extends _$RulesNotifier with AppLogger {
         rules.add(builtin.ruleAtLevel(familyLevel)..enabled = builtin == BuiltinRule.blockAdult || rule.enabled);
       }
     }
-    final ordered = _updateListOrder([
+    return _updateListOrder([
       for (final builtin in missing) builtin.ruleAtLevel(familyLevel)..enabled = _defaultEnabled(builtin, familyLevel),
       ...rules,
-    ]);
-    // Kaser: the adult block is checked first, whatever position a saved list gave it, so no rule
-    // the user placed above it can win over it
-    return _updateListOrder([
-      ...ordered.where((rule) => BuiltinRule.of(rule) == BuiltinRule.blockAdult),
-      ...ordered.where((rule) => BuiltinRule.of(rule) != BuiltinRule.blockAdult),
     ]);
   }
 
