@@ -493,15 +493,21 @@ class _AutoSelectionIssue extends StatelessWidget {
 /// member reading Arabic, not for a network engineer.
 String _familyLine(AsyncValue<AdultListStatus> status) {
   final value = status.valueOrNull;
-  if (value == null) return 'حظر المواقع غير اللائقة شغّال، والقائمة المدمجة تعمل من أول تشغيل';
-  if (!value.reached) {
-    return 'الحظر شغّال بالقائمة المحفوظة على الجهاز. تعذّر التحقق من تحديث القائمة الآن.';
-  }
+  // nothing known yet: only the built-in seed is certain, so say only that
+  if (value == null) return 'الحظر شغّال بقائمة مدمجة صغيرة. القائمة الكاملة لم تُحمَّل بعد.';
   final changed = value.changedAt;
-  if (changed == null) return 'الحظر شغّال بالقائمة المدمجة. القائمة الكاملة تُحمَّل أول مرة يتصل فيها التطبيق.';
-  final days = DateTime.now().difference(changed).inDays;
-  final when = days <= 0 ? 'اليوم' : 'قبل $days يوم';
-  return 'الحظر شغّال. آخر تحديث للقائمة: $when.';
+  final days = changed == null ? null : DateTime.now().difference(changed).inDays;
+  final when = days == null ? '' : (days <= 0 ? 'اليوم' : 'قبل $days يوم');
+  // never downloaded: the seed is all there is, and the line must not suggest more
+  if (changed == null) {
+    return value.reached
+        ? 'الحظر شغّال بقائمة مدمجة صغيرة. القائمة الكاملة تُحمَّل أول مرة يتصل فيها التطبيق.'
+        : 'الحظر شغّال بقائمة مدمجة صغيرة فقط. لم تُحمَّل القائمة الكاملة بعد.';
+  }
+  // a list is on the device: say which one and how old, without pretending it is fresh
+  if (!value.reached) return 'الحظر شغّال بالقائمة المحفوظة. تعذّر التحقق من التحديث الآن، وآخر تحديث كان $when.';
+  if (days != null && days > 14) return 'الحظر شغّال بالقائمة المحفوظة، لكن آخر تحديث كان $when.';
+  return 'الحظر شغّال بالقائمة الكاملة. آخر تحديث: $when.';
 }
 
 /// Options for every rule, so they head the rules and can't be moved.
