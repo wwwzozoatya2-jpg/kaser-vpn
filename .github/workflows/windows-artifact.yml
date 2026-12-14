@@ -1,0 +1,100 @@
+# Builds the Windows packages for a release that is already published, and attaches them to it.
+#
+# It exists because the Windows job in kaser-release.yml failed on the Flutter setup (a Windows
+# runner has no `unzip`, which the Flutter action needs) and the release went out without it.
+# Re-running the whole release to recover one platform would rebuild and re-upload the Android
+# APK that is already published, so this workflow builds Windows alone from the same commit and
+# adds only its two files to the existing release. Nothing else on the release is touched.
+#
+# The app source is whatever the dispatched ref holds; run it from the commit the release was
+# built from. The steps mirror the `windows` job of kaser-release.yml exactly, unsigned, as that
+# job is.
+name: Windows build for a release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing release tag to attach the Windows files to (e.g. v1.0.88)'
+        required: true
+        type: string
+
+jobs:
+  windows:
+    name: windows-x64
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      CHANNEL: prod
+      SENTRY_DSN: ''
+      IS_GITHUB_ACTIONS: 1
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: ./.github/actions/setup-flutter
+        with:
+          platform: windows
+          generated-code: false
+
+      - name: Build the portable zip
+        run: make windows-zip-release
+
+      - name: Package Setup.exe
+        run: make windows-exe-release
+
+      - name: Collect the packages
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path out -Force | Out-Null
+          $names = [ordered]@{
+            exe  = 'KaserVPN-Windows-Setup-x64.exe'
+            zip  = 'KaserVPN-Windows-Portable-x64.zip'
+          }
+          foreach ($ext in $names.Keys) {
+            $files = Get-ChildItem -Path dist -Recurse -File | Where-Object { $_.Extension -ieq ".$ext" }
+            if (-not $files) { Write-Error "No *.$ext under dist"; exit 1 }
+            foreach ($file in $files) {
+              Write-Host "Moving $($file.FullName) -> out\$($names[$ext])"
+              Move-Item -Path $file.FullName -Destination (Join-Path out $names[$ext]) -Force
+            }
+          }
+          Get-ChildItem -Path out | Select-Object Name, Length
+          Get-FileHash -Algorithm SHA256 -Path out\*
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: out
+          compression-level: 0
+          if-no-files-found: error
+
+  attach:
+    name: attach to the release
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows
+          path: out
+
+      - name: Show what is going up
+        run: |
+          set -euo pipefail
+          ls -l out
+          sha256sum out/*
+          file out/* || true
+
+      # gh release upload only adds or replaces the named assets: the APKs and the Linux packages
+      # already on the release are left alone, and the tag does not move.
+      - name: Attach the Windows files
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null
+          gh release upload "$TAG" out/* --repo "$GITHUB_REPOSITORY" --clobber
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | "\(.name) \(.size)"'
