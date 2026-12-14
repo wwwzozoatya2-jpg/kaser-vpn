@@ -9,18 +9,18 @@
 ///    list exists because some adult pages sit on shared platforms, where a suffix entry would
 ///    block every other site on that platform.
 ///
-/// The hosted files are release assets under the `blocklist` tag: replacing the asset keeps the
+/// The hosted files are release assets under the `blocklist-2` tag: replacing the asset keeps the
 /// URL, so a refresh needs no app update. The tag is not a version, so the app's own updater
 /// ignores it.
 library;
 
 /// The full suffix list, about 49,000 names.
 const kAdultListUrl =
-    'https://github.com/wwwzozoatya2-jpg/kaser-vpn/releases/download/blocklist/adult.srs';
+    'https://github.com/wwwzozoatya2-jpg/kaser-vpn/releases/download/blocklist-2/adult.srs';
 
 /// Hostnames that must match exactly, about 1,000 of them.
 const kAdultExactListUrl =
-    'https://github.com/wwwzozoatya2-jpg/kaser-vpn/releases/download/blocklist/adult-exact.json';
+    'https://github.com/wwwzozoatya2-jpg/kaser-vpn/releases/download/blocklist-2/adult-exact.json';
 
 /// The 200 biggest adult sites, carried by the app so blocking works before any download.
 const kAdultSeedSuffixes = <String>[
