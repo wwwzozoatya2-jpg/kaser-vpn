@@ -138,6 +138,11 @@ abstract class Preferences {
 
   static final startedByUser = PreferencesNotifier.create<bool, bool>("started_by_user", false);
 
+  /// Kaser: connect by itself when the phone is switched on, instead of opening the app and
+  /// pressing connect. The Android boot receiver reads the same key, so the switch and the
+  /// receiver can never disagree.
+  static final connectOnBoot = PreferencesNotifier.create<bool, bool>("kaser_connect_on_boot", false);
+
   static final storeReviewedByUser = PreferencesNotifier.create<bool, bool>("store_reviewed_by_user", false);
 
   /// When this install first ran past the intro, so the Telegram channel is offered only after a while of use.
