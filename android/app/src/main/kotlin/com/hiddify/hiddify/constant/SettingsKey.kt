@@ -20,6 +20,9 @@ object SettingsKey {
     // cache
 
     const val STARTED_BY_USER = "${KEY_PREFIX}started_by_user"
+
+    /// Kaser: connect by itself when the phone starts. Written by the app's settings switch.
+    const val KASER_CONNECT_ON_BOOT = "${KEY_PREFIX}kaser_connect_on_boot"
     const val CONFIG_OPTIONS = "config_options_json"
 
 
