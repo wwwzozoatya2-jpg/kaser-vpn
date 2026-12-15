@@ -66,6 +66,18 @@ class GeneralPage extends HookConsumerWidget {
             onChanged: ref.read(Preferences.autoCheckIp.notifier).update,
           ),
           if (PlatformUtils.isAndroid) ...[
+            // Kaser: the phone connects by itself when it starts, so he does not have to open
+            // the app and press connect after every reboot.
+            SwitchListTile.adaptive(
+              title: const Text('اتصال تلقائي عند تشغيل الجهاز', textDirection: TextDirection.rtl),
+              subtitle: const Text(
+                'يوصل لوحده أول ما الموبايل يفتح، بدل ما تفتح التطبيق وتدوس اتصال',
+                textDirection: TextDirection.rtl,
+              ),
+              secondary: const Icon(Icons.power_settings_new_rounded),
+              value: ref.watch(Preferences.connectOnBoot),
+              onChanged: ref.read(Preferences.connectOnBoot.notifier).update,
+            ),
             SwitchListTile.adaptive(
               title: Text(t.pages.settings.general.dynamicNotification),
               secondary: const Icon(Icons.speed_rounded),
