@@ -94,6 +94,10 @@ object Settings {
         get() = preferences.getBoolean(SettingsKey.STARTED_BY_USER, false)
         set(value) = preferences.edit().putBoolean(SettingsKey.STARTED_BY_USER, value).apply()
 
+    /// Kaser: whether the phone connects by itself when it starts. Off unless the user turned it on.
+    val connectOnBoot: Boolean
+        get() = preferences.getBoolean(SettingsKey.KASER_CONNECT_ON_BOOT, false)
+
     fun serviceClass(): Class<*> {
         return when (serviceMode) {
             ServiceMode.VPN -> VPNService::class.java
