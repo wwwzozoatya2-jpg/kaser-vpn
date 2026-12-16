@@ -270,8 +270,11 @@ class TunnelWatchdog(
             ?.distinct()
             ?: return null
         if (members.isEmpty()) return null
-        runCatching { core.UrlTest().executeBlocking(UrlTestRequest(tag = "", tags = members)) }
-            .onFailure { Log.d(TAG, "testing the group: ${it.message}") }
+        // one call each: the core's request carries a single tag here, and these are a few
+        for (member in members) {
+            runCatching { core.UrlTest().executeBlocking(UrlTestRequest(tag = member)) }
+                .onFailure { Log.d(TAG, "testing $member: ${it.message}") }
+        }
         // they are tested a few at a time; a big profile needs longer than one server
         delay(resultWait)
         return groups?.items
