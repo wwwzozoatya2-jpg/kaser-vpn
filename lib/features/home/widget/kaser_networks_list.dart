@@ -720,10 +720,14 @@ class KaserNetworksList extends HookConsumerWidget with InfraLogger {
     Future<void> select(KaserNetworkItem item) async {
       picked.value = item.tag;
       await prefs?.setString(_pickedTagPrefKey, item.tag);
-      // kept until the core actually carries it: a tap the core could not take must not be lost
-      pendingPick.value = true;
       final group = liveGroup;
-      if (group != null && group.items.any((e) => e.tag == item.tag)) {
+      final inGroup = group != null && group.items.any((e) => e.tag == item.tag);
+      // The card answers this tap itself. Leaving the pick pending made the next update of the
+      // group ask the core for the same switch again, on top of the one still in flight. A pick
+      // made with no connection is the one that waits for the next one.
+      pendingPick.value = !inGroup;
+      appliedFor.value = group?.tag;
+      if (inGroup) {
         await ref.read(proxiesOverviewNotifierProvider.notifier).changeProxy(group.tag, item.tag);
       }
     }
