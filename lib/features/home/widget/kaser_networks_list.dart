@@ -9,9 +9,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:gap/gap.dart';
 import 'package:hiddify/core/model/constants.dart';
+import 'package:hiddify/core/theme/app_theme.dart';
 import 'package:hiddify/core/preferences/preferences_provider.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
 import 'package:hiddify/features/home/widget/kaser_config_groups.dart';
+import 'package:hiddify/features/kaser/kaser_strings.dart';
 import 'package:hiddify/features/profile/data/profile_data_providers.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/hiddifycore/hiddify_core_service_provider.dart';
@@ -142,7 +144,9 @@ List<KaserNetworkItem> parseKaserNetworkItems(String raw) {
                   tls: o['tls'] is Map && o['tls']['enabled'] == true,
                   reality: o['tls'] is Map && o['tls']['reality'] is Map && o['tls']['reality']['enabled'] == true,
                   sni: o['tls'] is Map && o['tls']['server_name'] is String ? o['tls']['server_name'] as String : null,
-                  alpn: o['tls'] is Map && o['tls']['alpn'] is List ? [for (final a in o['tls']['alpn'] as List) '$a'] : const [],
+                  alpn: o['tls'] is Map && o['tls']['alpn'] is List
+                      ? [for (final a in o['tls']['alpn'] as List) '$a']
+                      : const [],
                   transport: o['transport'] is Map && o['transport']['type'] is String
                       ? o['transport']['type'] as String
                       : 'tcp',
@@ -167,9 +171,7 @@ List<KaserNetworkItem> parseKaserNetworkItems(String raw) {
             flow: uri.queryParameters['flow'],
             tls: _linkTls(l, uri),
             reality: (uri.queryParameters['security'] ?? '').toLowerCase() == 'reality',
-            sni: uri.queryParameters['sni'] ??
-                uri.queryParameters['host'] ??
-                (uri.host.isEmpty ? null : uri.host),
+            sni: uri.queryParameters['sni'] ?? uri.queryParameters['host'] ?? (uri.host.isEmpty ? null : uri.host),
             alpn: [
               for (final a in (uri.queryParameters['alpn'] ?? '').split(','))
                 if (a.trim().isNotEmpty) a.trim(),
@@ -598,6 +600,7 @@ class KaserNetworksList extends HookConsumerWidget with InfraLogger {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final strings = KaserStrings.of(context);
     final profileId = ref.watch(activeProfileProvider.select((p) => p.value?.id));
     // A subscription refresh rewrites the config under the same id: re-read it when it lands.
     final profileStamp = ref.watch(activeProfileProvider.select((p) => p.value?.lastUpdate.millisecondsSinceEpoch));
@@ -614,22 +617,16 @@ class KaserNetworksList extends HookConsumerWidget with InfraLogger {
     }
 
     final configAsync = useFuture(
-      useMemoized(
-        () async {
-          final id = profileId;
-          if (id == null) return const (raw: '', items: <KaserNetworkItem>[]);
-          final repo = await ref.read(profileRepositoryProvider.future);
-          final result = await repo.getRawConfig(id).run();
-          return result.fold(
-            (failure) {
-              loggy.warning("could not read profile config for home list", failure);
-              return const (raw: '', items: <KaserNetworkItem>[]);
-            },
-            (raw) => (raw: raw, items: parseKaserNetworkItems(raw)),
-          );
-        },
-        [profileId, profileStamp],
-      ),
+      useMemoized(() async {
+        final id = profileId;
+        if (id == null) return const (raw: '', items: <KaserNetworkItem>[]);
+        final repo = await ref.read(profileRepositoryProvider.future);
+        final result = await repo.getRawConfig(id).run();
+        return result.fold((failure) {
+          loggy.warning("could not read profile config for home list", failure);
+          return const (raw: '', items: <KaserNetworkItem>[]);
+        }, (raw) => (raw: raw, items: parseKaserNetworkItems(raw)));
+      }, [profileId, profileStamp]),
     );
 
     final items = configAsync.data?.items ?? const <KaserNetworkItem>[];
@@ -657,9 +654,9 @@ class KaserNetworksList extends HookConsumerWidget with InfraLogger {
       // vision, ws and grpc are tested too. It answers nothing when it cannot, and the probe stands
       // in.
       coreTest: !serviceRunning && testConfig != null
-          ? () => ref
-                .read(hiddifyCoreServiceProvider)
-                .urlTestWithoutService(testConfig, [for (final item in items) item.tag])
+          ? () => ref.read(hiddifyCoreServiceProvider).urlTestWithoutService(testConfig, [
+              for (final item in items) item.tag,
+            ])
           : null,
     );
 
@@ -737,6 +734,8 @@ class KaserNetworksList extends HookConsumerWidget with InfraLogger {
         child: Card(
           margin: EdgeInsets.zero,
           clipBehavior: Clip.antiAlias,
+          // Kaser: the selector floats over the starfield like the traffic card above it.
+          color: KaserPalette.glass,
           child: InkWell(
             onTap: () => showModalBottomSheet<void>(
               context: context,
@@ -764,15 +763,20 @@ class KaserNetworksList extends HookConsumerWidget with InfraLogger {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          selected == null ? 'اختر الشبكة' : selected.display,
+                          selected == null ? strings.chooseNetwork : selected.display,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
                         ),
                         const Gap(2),
                         Text(
                           selected == null
-                              ? '${items.length} شبكة'
-                              : _subtitle(selected, delayOf[selected.tag], through: throughOf.contains(selected.tag)),
+                              ? strings.networkCount(items.length)
+                              : _subtitle(
+                                  selected,
+                                  delayOf[selected.tag],
+                                  strings: strings,
+                                  through: throughOf.contains(selected.tag),
+                                ),
                           style: theme.textTheme.labelSmall?.copyWith(
                             color: selected != null && ConnectionConst.isValidDelay(delayOf[selected.tag] ?? 0)
                                 ? Colors.lightGreen
@@ -794,10 +798,10 @@ class KaserNetworksList extends HookConsumerWidget with InfraLogger {
 
   /// `🇺🇸 vless · 84ms` — flags, protocol, and the ping once measured. A number that only reached the
   /// server is marked with `~`, so it never reads as one that went through the config.
-  static String _subtitle(KaserNetworkItem item, int? delay, {bool through = false}) {
+  static String _subtitle(KaserNetworkItem item, int? delay, {required KaserStrings strings, bool through = false}) {
     final flags = item.countries.isEmpty ? '' : '${item.countries.join(' ')} ';
     if (delay != null && delay > 0) {
-      if (!ConnectionConst.isValidDelay(delay)) return '$flags${item.type} · لا يستجيب';
+      if (!ConnectionConst.isValidDelay(delay)) return '$flags${item.type} · ${strings.notResponding}';
       final mark = through ? '' : '~';
       return '$flags${item.type} · $mark$delay ms';
     }
@@ -827,7 +831,8 @@ class KaserNetworkSheet extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final query = useState('');
-    final tab = useState('الكل');
+    final strings = KaserStrings.of(context);
+    final tab = useState(strings.allServers);
     final prefs = ref.watch(sharedPreferencesProvider).value;
     final groups = useValueListenable(kaserGroups);
     final panelGroups = useValueListenable(kaserPanelGroups);
@@ -846,17 +851,19 @@ class KaserNetworkSheet extends HookConsumerWidget {
       return null;
     }, const []);
 
-    final countries = <String>{
-      for (final item in items) ...item.countries,
-    }.toList();
-    final tabs = ['الكل', for (final g in kaserGroupNames(groups, panelGroups)) '$kaserGroupPrefix$g', ...countries];
+    final countries = <String>{for (final item in items) ...item.countries}.toList();
+    final tabs = [
+      strings.allServers,
+      for (final g in kaserGroupNames(groups, panelGroups)) '$kaserGroupPrefix$g',
+      ...countries,
+    ];
 
     final filtered = [
       for (final item in kaserSortedByDelay(items, delayOf, through: throughOf))
         if (query.value.isEmpty || item.display.toLowerCase().contains(query.value.toLowerCase()))
-          if (tab.value == 'الكل' ||
+          if (tab.value == strings.allServers ||
               kaserTabHasTag(groups, tab.value, item.tag, display: item.display) ||
-              (tab.value != 'الكل' &&
+              (tab.value != strings.allServers &&
                   !tab.value.startsWith(kaserGroupPrefix) &&
                   item.countries.contains(tab.value)))
             item,
@@ -880,7 +887,7 @@ class KaserNetworkSheet extends HookConsumerWidget {
                 filled: true,
                 fillColor: theme.colorScheme.surfaceContainerHighest,
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide.none),
-                hintText: 'ابحث باسم الشبكة',
+                hintText: strings.searchServers,
                 hintStyle: theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
                 contentPadding: const EdgeInsets.only(right: 10, top: 9, bottom: 9),
                 prefixIcon: Icon(Icons.search_rounded, size: 15, color: theme.colorScheme.onSurfaceVariant),
@@ -952,7 +959,12 @@ class KaserNetworkSheet extends HookConsumerWidget {
                               ),
                               const Gap(2),
                               Text(
-                                KaserNetworksList._subtitle(item, delay, through: throughOf.contains(item.tag)),
+                                KaserNetworksList._subtitle(
+                                  item,
+                                  delay,
+                                  strings: strings,
+                                  through: throughOf.contains(item.tag),
+                                ),
                                 style: theme.textTheme.labelSmall?.copyWith(
                                   color: delay != null && ConnectionConst.isValidDelay(delay)
                                       ? Colors.lightGreen
