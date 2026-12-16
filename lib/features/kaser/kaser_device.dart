@@ -93,7 +93,13 @@ Future<void> kaserEnsureSetup(WidgetRef ref) async {
           .catchError((_) => Response(requestOptions: RequestOptions())),
     );
 
-    await _kaserRefresh(ref, identity);
+    // The version answer is the cheap call, and it carries the group map: ask it before
+    // anything downloads, so a device that is already set up never re-downloads on a launch,
+    // and one that is not approved yet learns so at once instead of after a full fetch.
+    await kaserCheckVersion(ref);
+    // Nothing active at all: a device with no config yet gets the built-in profile now.
+    final active = await ref.read(activeProfileProvider.future);
+    if (active == null) await _kaserRefresh(ref, identity);
   } catch (_) {
     // offline or worker unreachable — the last good config stays
   }
@@ -138,6 +144,21 @@ Future<void> _kaserStoreCurrentVersion(KaserIdentity identity) async {
       await prefs.setInt(_kVersionKey, v);
     }
   } catch (_) {}
+}
+
+/// The manual refresh: the config list and the panel's group map come back in one action.
+///
+/// The version answer is the cheap call and it carries the groups; the subscription is the list
+/// itself. Asking for both here, in this order, means a tap on the list refresh redraws the group
+/// tabs with the servers instead of a version check landing at some later moment.
+Future<void> kaserRefreshList(WidgetRef ref) async {
+  try {
+    final identity = await ref.read(kaserIdentityProvider.future);
+    await kaserCheckVersion(ref);
+    await _kaserRefresh(ref, identity);
+  } catch (_) {
+    // offline: the saved list and the saved groups stay as they are
+  }
 }
 
 /// The version check: asks the worker whether the config version moved, and only then
@@ -208,6 +229,13 @@ class KaserDeviceCard extends HookConsumerWidget {
     // until the stored answer is read: render nothing rather than flash the card at a
     // device that is already approved.
     final approved = ref.watch(kaserApprovedProvider);
+    // A device the panel has not approved yet has nothing to download, so it is waiting on a
+    // person: ask often enough that approving him shows up on its own, without a restart.
+    useEffect(() {
+      if (approved != false) return null;
+      final timer = Timer.periodic(const Duration(seconds: 20), (_) => kaserCheckVersion(ref));
+      return timer.cancel;
+    }, [approved == false]);
     if (approved != false) return const SizedBox.shrink();
 
     return Directionality(
