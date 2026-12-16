@@ -244,6 +244,7 @@ class BoxService(
                 notification.show(activeProfileName, R.string.status_started)
             }
             notification.start(mutualTls = grpcSetupMode == 2L)
+            startWatchdog()
             return null
         } catch (e: Exception) {
             if (e is CancellationException) throw e
@@ -255,6 +256,33 @@ class BoxService(
         runBlocking {
             serviceReload0()
         }
+    }
+
+    /**
+     * Kaser: starts the tunnel watchdog, which tests the server in use every few minutes and brings
+     * the tunnel back when it stops carrying traffic. It only ever talks to the core through the
+     * same gRPC server the app uses, and it never stops the service.
+     */
+    private fun startWatchdog() {
+        stopWatchdog()
+        watchdog = TunnelWatchdog(
+            mutualTls = grpcSetupMode == 2L,
+            onRecovering = {
+                GlobalScope.launch(Dispatchers.Main) {
+                    if (status.value == Status.Started) notification.show(activeProfileName, R.string.status_reconnecting)
+                }
+            },
+            onRecovered = {
+                GlobalScope.launch(Dispatchers.Main) {
+                    if (status.value == Status.Started) notification.show(activeProfileName, R.string.status_started)
+                }
+            },
+        ).also { it.start() }
+    }
+
+    private fun stopWatchdog() {
+        watchdog?.stop()
+        watchdog = null
     }
 
     /** Whether the running start started the core itself: a reload does the same. */
@@ -332,6 +360,9 @@ class BoxService(
     /** The start in progress; a stop cancels it and waits for it before it tears down. */
     private var startJob: Job? = null
 
+    /** Kaser: watches the tunnel itself, so a connection that stopped carrying traffic comes back. */
+    private var watchdog: TunnelWatchdog? = null
+
     private fun stopService() {
         if (status.value == Status.Stopped || status.value == Status.Stopping) return
         status.value = Status.Stopping
@@ -353,6 +384,7 @@ class BoxService(
      */
     private suspend fun teardown(failure: StartFailure?) = withContext(NonCancellable) {
         Settings.startedByUser = false
+        stopWatchdog()
         withContext(Dispatchers.Main) {
             if (receiverRegistered) {
                 service.unregisterReceiver(receiver)
