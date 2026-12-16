@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:gap/gap.dart';
+import 'package:hiddify/core/theme/app_theme.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
+import 'package:hiddify/features/kaser/kaser_strings.dart';
 import 'package:hiddify/features/stats/notifier/stats_notifier.dart';
 import 'package:hiddify/utils/number_formatters.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -12,6 +14,7 @@ class KaserTrafficRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final strings = KaserStrings.of(context);
     final running = ref.watch(serviceRunningProvider);
     final (up, down, upTotal, downTotal) = ref.watch(
       statsNotifierProvider.select((stats) {
@@ -55,28 +58,35 @@ class KaserTrafficRow extends ConsumerWidget {
     return SliverToBoxAdapter(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-        child: Card(
-          margin: EdgeInsets.zero,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  children: [
-                    cell(Icons.arrow_downward_rounded, Colors.lightGreen, down.speed(), 'تحميل الآن'),
-                    cell(Icons.arrow_upward_rounded, Colors.lightBlue, up.speed(), 'رفع الآن'),
-                  ],
-                ),
-                const Gap(10),
-                Row(
-                  children: [
-                    cell(Icons.arrow_downward_rounded, Colors.lightGreen, downTotal.size(), 'إجمالي التحميل'),
-                    cell(Icons.arrow_upward_rounded, Colors.lightBlue, upTotal.size(), 'إجمالي الرفع'),
-                  ],
-                ),
-              ],
-            ),
+        child: Container(
+          decoration: BoxDecoration(
+            // Kaser: glass over the starfield, with the hairline every card carries now.
+            color: KaserPalette.glass,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: KaserPalette.hairline),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  cell(Icons.arrow_downward_rounded, KaserPalette.emerald, down.speed(), strings.downloadNow),
+                  cell(Icons.arrow_upward_rounded, KaserPalette.cyan, up.speed(), strings.uploadNow),
+                ],
+              ),
+              // Kaser: what is moving now, above the line; what has moved in this session, below it.
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 12),
+                child: Divider(height: 18, thickness: 1, color: KaserPalette.hairline),
+              ),
+              Row(
+                children: [
+                  cell(Icons.arrow_downward_rounded, KaserPalette.emerald, downTotal.size(), strings.totalDownload),
+                  cell(Icons.arrow_upward_rounded, KaserPalette.cyan, upTotal.size(), strings.totalUpload),
+                ],
+              ),
+            ],
           ),
         ),
       ),
