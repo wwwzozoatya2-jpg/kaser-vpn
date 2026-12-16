@@ -10,6 +10,7 @@ import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/preferences/general_preferences.dart';
 import 'package:hiddify/core/router/bottom_sheets/bottom_sheets_notifier.dart';
 import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
+import 'package:hiddify/core/theme/app_theme.dart';
 import 'package:hiddify/core/theme/theme_extensions.dart';
 import 'package:hiddify/core/widget/ambient_motion.dart';
 import 'package:hiddify/core/widget/animated_text.dart';
@@ -579,7 +580,16 @@ class _ConnectionButton extends HookWidget {
         Gap(30 * scale),
         Column(
           children: [
-            AnimatedText(label, style: theme.textTheme.titleMedium),
+            AnimatedText(
+              label,
+              style: theme.textTheme.titleMedium?.copyWith(
+                // Kaser: the connected status is emerald, the same green the button glows with.
+                color: switch (look) {
+                  _Look.connected || _Look.waiting || _Look.noProxies => KaserPalette.emerald,
+                  _ => null,
+                },
+              ),
+            ),
             AnimatedSwitcher(
               layoutBuilder: uniqueKeysLayout(),
               duration: const Duration(milliseconds: 250),
