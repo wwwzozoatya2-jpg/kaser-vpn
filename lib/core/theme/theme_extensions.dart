@@ -6,9 +6,16 @@ class ConnectionButtonTheme extends ThemeExtension<ConnectionButtonTheme> {
   final Color? idleColor;
   final Color? connectedColor;
 
+  /// Kaser: the button idles in slate and glows emerald once the tunnel is up, so the strongest
+  /// colour on the home screen is the one that means "connected".
+  static const ConnectionButtonTheme dark = ConnectionButtonTheme(
+    idleColor: Color(0xFF38BDF8),
+    connectedColor: Color(0xFF10B981),
+  );
+
   static const ConnectionButtonTheme light = ConnectionButtonTheme(
-    idleColor: Color(0xFF4a4d8b),
-    connectedColor: Color(0xFF44a334),
+    idleColor: Color(0xFF0284C7),
+    connectedColor: Color(0xFF059669),
   );
 
   @override
