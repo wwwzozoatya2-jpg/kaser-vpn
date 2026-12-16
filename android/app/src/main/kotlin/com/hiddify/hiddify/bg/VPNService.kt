@@ -227,6 +227,10 @@ class VPNService : VpnService(), PlatformInterfaceWrapper {
         }
 
         val pfd = builder.establish() ?: error("android: the application is not prepared or is revoked")
+        // Kaser: follow the phone's default network. Without this the tunnel keeps pointing at the
+        // network it was made on, and a switch between WiFi and mobile data leaves it connected
+        // with nothing going through.
+        runCatching { setUnderlyingNetworks(null) }.onFailure { Log.w("A/VPNService", "underlying networks: ${'$'}{it.message}") }
         service.fileDescriptor = pfd
         return pfd.fd
     }
