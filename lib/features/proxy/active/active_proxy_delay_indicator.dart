@@ -4,6 +4,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:gap/gap.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/model/constants.dart';
+import 'package:hiddify/core/theme/app_theme.dart';
 import 'package:hiddify/core/theme/theme_extensions.dart';
 import 'package:hiddify/core/widget/shimmer_skeleton.dart';
 import 'package:hiddify/core/widget/unique_keys_layout.dart';
@@ -108,7 +109,8 @@ class ActiveProxyDelayIndicator extends HookConsumerWidget with InfraLogger {
         key: ValueKey(delay),
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(FluentIcons.wifi_1_24_regular, size: 20),
+          // Kaser: the signal is emerald while the tunnel carries traffic.
+          Icon(FluentIcons.wifi_1_24_regular, size: 20, color: KaserPalette.emerald),
           const Gap(6),
           if (isValid)
             Text.rich(
@@ -134,12 +136,21 @@ class ActiveProxyDelayIndicator extends HookConsumerWidget with InfraLogger {
       curve: Curves.easeOut,
       height: 36,
       decoration: BoxDecoration(
+        // Kaser: a glass pill with the hairline, so the ping reads as part of the same family
+        // as the traffic card under it.
         color: offer
             ? green.withValues(alpha: .16)
             : dead
             ? error.withValues(alpha: .14)
-            : theme.colorScheme.surfaceContainerHigh,
+            : KaserPalette.glass,
         borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: offer
+              ? green.withValues(alpha: .35)
+              : dead
+              ? error.withValues(alpha: .35)
+              : KaserPalette.hairline,
+        ),
       ),
       child: Material(
         type: MaterialType.transparency,
