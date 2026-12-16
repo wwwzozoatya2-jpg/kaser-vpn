@@ -27,6 +27,9 @@ import 'package:hiddify/features/connection/widget/connection_wrapper.dart';
 import 'package:hiddify/features/crash_report/notifier/crash_report_notifier.dart';
 import 'package:hiddify/features/crash_report/notifier/trace_session_notifier.dart';
 import 'package:hiddify/features/kaser/kaser_usage_reporter.dart';
+import 'package:hiddify/core/preferences/preferences_provider.dart';
+import 'package:hiddify/features/home/widget/kaser_config_groups.dart';
+import 'package:hiddify/features/home/widget/kaser_networks_list.dart';
 import 'package:hiddify/features/profile/notifier/profiles_update_notifier.dart';
 import 'package:hiddify/features/shortcut/shortcut_wrapper.dart';
 import 'package:hiddify/features/system_tray/notifier/system_tray_notifier.dart';
@@ -120,6 +123,18 @@ class App extends HookConsumerWidget with WidgetsBindingObserver, PresLogger {
     // Kaser: the usage reporter lives as long as the app does, so moving between pages
     // never interrupts a session. It sends nothing until the service runs.
     ref.watch(kaserUsageReporterProvider);
+
+    // Kaser: the saved group map and the last ping numbers are read here, before any network, so
+    // the group tabs and the numbers are there on the first frame instead of after a download.
+    final kaserPrefs = ref.watch(sharedPreferencesProvider).value;
+    useEffect(() {
+      if (kaserPrefs == null) return null;
+      Future.microtask(() {
+        kaserGroupsLoad(kaserPrefs);
+        kaserProbesLoad(kaserPrefs);
+      });
+      return null;
+    }, [kaserPrefs != null]);
 
     // updating ActiveBreakpointNotifier value
     useEffect(() {
