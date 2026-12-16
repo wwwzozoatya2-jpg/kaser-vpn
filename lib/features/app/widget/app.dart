@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:accessibility_tools/accessibility_tools.dart';
-import 'package:dynamic_color/dynamic_color.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -167,8 +166,10 @@ class App extends HookConsumerWidget with WidgetsBindingObserver, PresLogger {
       child: WindowWrapper(
         ShortcutWrapper(
           ConnectionWrapper(
-            DynamicColorBuilder(
-              builder: (ColorScheme? lightColorScheme, ColorScheme? darkColorScheme) {
+            // Kaser: the palette is the app's own now (navy, cyan, emerald), not the system's
+            // dynamic colour, which came out warm brown and maroon over the starfield.
+            Builder(
+              builder: (context) {
                 return MaterialApp.router(
                   routerConfig: router,
                   scaffoldMessengerKey: appScaffoldMessengerKey,
@@ -177,8 +178,8 @@ class App extends HookConsumerWidget with WidgetsBindingObserver, PresLogger {
                   localizationsDelegates: appLocalizationsDelegates,
                   debugShowCheckedModeBanner: false,
                   themeMode: themeMode.flutterThemeMode,
-                  theme: theme.lightTheme(lightColorScheme),
-                  darkTheme: theme.darkTheme(darkColorScheme),
+                  theme: theme.lightTheme(),
+                  darkTheme: theme.darkTheme(),
                   title: Constants.appName,
                   builder: (context, child) {
                     final theme = Theme.of(context);
