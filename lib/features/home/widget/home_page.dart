@@ -1,16 +1,22 @@
+import 'dart:async';
+
 import 'package:dartx/dartx.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:gap/gap.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hiddify/core/app_info/app_info_provider.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/core/router/bottom_sheets/bottom_sheets_notifier.dart';
+import 'package:hiddify/core/theme/app_theme.dart';
+import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
 import 'package:hiddify/features/home/widget/connection_button.dart';
 import 'package:hiddify/features/home/widget/kaser_networks_list.dart';
 import 'package:hiddify/features/home/widget/kaser_traffic_row.dart';
 import 'package:hiddify/features/home/widget/local_proxy_hint.dart';
 import 'package:hiddify/features/kaser/kaser_device.dart';
+import 'package:hiddify/features/kaser/kaser_strings.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/features/profile/widget/profile_tile.dart';
 import 'package:hiddify/features/proxy/active/active_proxy_delay_indicator.dart';
@@ -40,15 +46,8 @@ class HomePage extends HookConsumerWidget {
           children: [
             Image.asset('assets/images/kaser_icon.png', height: 30),
             const Gap(8),
-            Text.rich(
-              TextSpan(
-                children: [
-                  const TextSpan(text: Constants.appName),
-                  const TextSpan(text: " "),
-                  const WidgetSpan(child: AppVersionLabel(), alignment: PlaceholderAlignment.middle),
-                ],
-              ),
-            ),
+            // Kaser: the version badge left the header; it lives under About in settings now.
+            Text(Constants.appName, style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600)),
           ],
         ),
         actions: [
@@ -86,11 +85,7 @@ class HomePage extends HookConsumerWidget {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                Image.asset(
-                  'assets/images/home_starfield.jpg',
-                  fit: BoxFit.cover,
-                  filterQuality: FilterQuality.medium,
-                ),
+                Image.asset('assets/images/home_starfield.jpg', fit: BoxFit.cover, filterQuality: FilterQuality.medium),
                 const IgnorePointer(child: ColoredBox(color: Color(0x33000000))),
               ],
             ),
@@ -123,55 +118,51 @@ class HomePage extends HookConsumerWidget {
                       child: CustomScrollView(
                         physics: const ClampingScrollPhysics(),
                         slivers: [
-                        // switch (activeProfile) {
-                        // AsyncData(value: final profile?) =>
-                        MultiSliver(
-                          children: [
-                            // const Gap(100),
-                            switch (activeProfile) {
-                              AsyncData(value: final profile?) => ProfileTile(
-                                profile: profile,
-                                isMain: true,
-                                margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                          // switch (activeProfile) {
+                          // AsyncData(value: final profile?) =>
+                          MultiSliver(
+                            children: [
+                              // const Gap(100),
+                              switch (activeProfile) {
+                                AsyncData(value: final profile?) => ProfileTile(
+                                  profile: profile,
+                                  isMain: true,
+                                  margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                                ),
+                                _ => const Text(""),
+                              },
+                              const KaserDeviceCard(),
+                              const SliverToBoxAdapter(
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Gap(20),
+                                    ConnectionButton(),
+                                    _KaserConnectedTimer(),
+                                    ActiveProxyDelayIndicator(),
+                                    // Kaser: the selector card sits lower, about where the old
+                                    // active-proxy card used to be, with clear air under the button.
+                                    Gap(28),
+                                  ],
+                                ),
                               ),
-                              _ => const Text(""),
-                            },
-                            const KaserDeviceCard(),
-                            const SliverToBoxAdapter(
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Gap(20),
-                                  ConnectionButton(),
-                                  ActiveProxyDelayIndicator(),
-                                  // Kaser: the selector card sits lower, about where the old
-                                  // active-proxy card used to be, with clear air under the button.
-                                  Gap(28),
-                                ],
+                              const KaserTrafficRow(),
+                              // Kaser: the one network selector card under the connect button.
+                              const KaserNetworksList(),
+                              const SliverFillRemaining(
+                                hasScrollBody: false,
+                                child: Column(mainAxisAlignment: MainAxisAlignment.end, children: [Gap(32)]),
                               ),
-                            ),
-                            const KaserTrafficRow(),
-                            // Kaser: the one network selector card under the connect button.
-                            const KaserNetworksList(),
-                            const SliverFillRemaining(
-                              hasScrollBody: false,
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.end,
-                                children: [
-                                  Gap(32),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                        // AsyncData() => switch (hasAnyProfile) {
-                        //     AsyncData(value: true) => const EmptyActiveProfileHomeBody(),
-                        //     _ => const EmptyProfilesHomeBody(),
-                        //   },
-                        // AsyncError(:final error) => SliverErrorBodyPlaceholder(t.presentShortError(error)),
-                        // _ => const SliverToBoxAdapter(),
-                        // },
-                      ],
+                            ],
+                          ),
+                          // AsyncData() => switch (hasAnyProfile) {
+                          //     AsyncData(value: true) => const EmptyActiveProfileHomeBody(),
+                          //     _ => const EmptyProfilesHomeBody(),
+                          //   },
+                          // AsyncError(:final error) => SliverErrorBodyPlaceholder(t.presentShortError(error)),
+                          // _ => const SliverToBoxAdapter(),
+                          // },
+                        ],
                       ),
                     ),
                   ),
@@ -190,16 +181,14 @@ class HomePage extends HookConsumerWidget {
                       // in proxy mode, a smaller tab beside this one on how to point apps at the proxy
                       const Flexible(child: LocalProxyHint()),
                       Material(
-                        color: theme.colorScheme.primaryContainer,
-                        borderRadius: const BorderRadius.only(
-                          topLeft: Radius.circular(16),
-                          topRight: Radius.circular(16),
+                        // Kaser: dark glass with the hairline, not the old warm container.
+                        color: KaserPalette.glass,
+                        shape: const RoundedRectangleBorder(
+                          borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+                          side: BorderSide(color: KaserPalette.hairline),
                         ),
                         child: InkWell(
-                          borderRadius: const BorderRadius.only(
-                            topLeft: Radius.circular(16),
-                            topRight: Radius.circular(16),
-                          ),
+                          borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
                           onTap: () => ref.read(bottomSheetsNotifierProvider.notifier).showQuickSettings(),
                           child: Container(
                             height: 32,
@@ -207,9 +196,12 @@ class HomePage extends HookConsumerWidget {
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Text(t.pages.home.quickSettings),
+                                Text(
+                                  t.pages.home.quickSettings,
+                                  style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.onSurface),
+                                ),
                                 const Gap(4),
-                                const Icon(Icons.arrow_drop_up_rounded, size: 16),
+                                Icon(Icons.arrow_drop_up_rounded, size: 16, color: KaserPalette.cyan),
                               ],
                             ),
                           ),
@@ -247,6 +239,53 @@ class AppVersionLabel extends HookConsumerWidget {
           version,
           textDirection: TextDirection.ltr,
           style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSecondaryContainer),
+        ),
+      ),
+    );
+  }
+}
+
+/// Kaser: how long the tunnel has been up, right under the status.
+///
+/// The start time lives in this widget and nowhere else: it watches the service, it does not
+/// change how the service starts or stops, so the connection logic is untouched.
+class _KaserConnectedTimer extends HookConsumerWidget {
+  const _KaserConnectedTimer();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final strings = KaserStrings.of(context);
+    final running = ref.watch(serviceRunningProvider);
+    final startedAt = useRef<DateTime?>(null);
+    final now = useState(DateTime.now());
+    useEffect(() {
+      if (!running) {
+        startedAt.value = null;
+        return null;
+      }
+      startedAt.value ??= DateTime.now();
+      now.value = DateTime.now();
+      final timer = Timer.periodic(const Duration(seconds: 1), (_) => now.value = DateTime.now());
+      return timer.cancel;
+    }, [running]);
+    final start = startedAt.value;
+    if (!running || start == null) return const SizedBox.shrink();
+    final elapsed = now.value.difference(start);
+    String two(int n) => n.toString().padLeft(2, '0');
+    final text = '${two(elapsed.inHours)}:${two(elapsed.inMinutes % 60)}:${two(elapsed.inSeconds % 60)}';
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Semantics(
+        label: '${strings.connectedFor} $text',
+        child: Text(
+          text,
+          textDirection: TextDirection.ltr,
+          style: theme.textTheme.titleMedium?.copyWith(
+            color: KaserPalette.text,
+            fontFeatures: const [FontFeature.tabularFigures()],
+            letterSpacing: 1,
+          ),
         ),
       ),
     );
