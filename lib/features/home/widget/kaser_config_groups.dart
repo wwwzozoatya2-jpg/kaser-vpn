@@ -112,6 +112,9 @@ Future<void> kaserPanelGroupsStore(Object? raw) async {
     for (final e in raw.entries)
       if (e.value is String && (e.value as String).isNotEmpty) e.key.toString(): e.value as String,
   };
+  // An answer with no groups is not news: it used to wipe the saved map, and the tabs with it,
+  // until the next good answer arrived.
+  if (next.isEmpty && kaserPanelGroups.value.isNotEmpty) return;
   kaserPanelGroups.value = next;
   _reportedMisses.clear();
   if (next.isNotEmpty) {
