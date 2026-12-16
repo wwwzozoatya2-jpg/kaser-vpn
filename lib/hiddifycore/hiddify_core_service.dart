@@ -517,7 +517,10 @@ class HiddifyCoreService with InfraLogger {
       try {
         final res = await core.bgClient.selectOutbound(
           SelectOutboundRequest(groupTag: groupTag, outboundTag: outboundTag),
-          options: CallOptions(timeout: const Duration(seconds: 1)),
+          // The core swaps the selection first, then closes every connection the group carries
+          // before it answers. On a busy tunnel that can outlast a second, and a deadline there
+          // read as "the switch failed" while the core had already switched.
+          options: CallOptions(timeout: const Duration(seconds: 5)),
         );
         if (res.code != ResponseCode.OK) return left("${res.code} ${res.message}");
 
