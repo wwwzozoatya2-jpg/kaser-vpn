@@ -3,7 +3,9 @@ import 'package:gap/gap.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
+import 'package:hiddify/core/app_info/app_info_provider.dart';
 import 'package:hiddify/core/router/go_router/helper/active_breakpoint_notifier.dart';
+import 'package:hiddify/core/theme/app_theme.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/features/settings/notifier/config_option/config_option_notifier.dart';
 import 'package:hiddify/features/settings/widget/family_protection_tile.dart';
@@ -143,66 +145,110 @@ class SettingsPage extends HookConsumerWidget {
       ),
       body: ListView(
         children: [
-          // TipCard(message: t.settings.experimentalMsg),
           // Kaser: family protection first, one tap to change the level
           const FamilyProtectionTile(prominent: true),
-          SettingsSection(
-            title: t.pages.settings.general.title,
-            icon: Icons.layers_rounded,
-            namedLocation: context.namedLocation('general'),
-          ),
-          if (ref.watch(hasAnyProfileProvider).value ?? false)
-            SettingsSection(
-              title: t.pages.settings.chain.title,
-              icon: Icons.webhook_rounded,
-              subtitle: Text(t.pages.settings.chain.subtitle),
-              namedLocation: context.namedLocation('chainOptions'),
-            ),
-          SettingsSection(
-            title: t.pages.settings.routing.title,
-            icon: Icons.route_rounded,
-            namedLocation: context.namedLocation('routingOptions'),
-          ),
-          SettingsSection(
-            title: t.pages.settings.dns.title,
-            icon: Icons.dns_rounded,
-            namedLocation: context.namedLocation('dnsOptions'),
-          ),
-          SettingsSection(
-            title: t.pages.settings.inbound.title,
-            icon: Icons.input_rounded,
-            namedLocation: context.namedLocation('inboundOptions'),
-          ),
-          SettingsSection(
-            title: t.pages.settings.tlsTricks.title,
-            icon: Icons.content_cut_rounded,
-            namedLocation: context.namedLocation('tlsTricks'),
-          ),
-          if ((PlatformUtils.isIOS || PlatformUtils.isMacOS) &&
-              ref.watch(hiddifyCoreServiceProvider).core.hasVpnProfile)
-            Material(
-              child: ListTile(
-                title: Text(t.pages.settings.resetTunnel),
-                leading: const Icon(Icons.autorenew_rounded),
-                onTap: () async {
-                  await ref.read(resetTunnelNotifierProvider.notifier).run();
-                },
+          // Kaser: the sections are grouped cards now: what the app is, how it connects, and
+          // what sits behind it. Each group is one surface with hairlines between its rows.
+          _SettingsGroup(
+            children: [
+              SettingsSection(
+                title: t.pages.settings.general.title,
+                icon: Icons.layers_rounded,
+                namedLocation: context.namedLocation('general'),
               ),
-            ),
-          if (Breakpoint(context).isMobile()) ...[
-            SettingsSection(
-              title: t.pages.logs.title,
-              icon: Icons.description_rounded,
-              namedLocation: context.namedLocation('logs'),
-            ),
-            SettingsSection(
-              title: t.pages.about.title,
-              icon: Icons.info_rounded,
-              namedLocation: context.namedLocation('about'),
-            ),
-          ],
+            ],
+          ),
+          _SettingsGroup(
+            children: [
+              if (ref.watch(hasAnyProfileProvider).value ?? false)
+                SettingsSection(
+                  title: t.pages.settings.chain.title,
+                  icon: Icons.webhook_rounded,
+                  subtitle: Text(t.pages.settings.chain.subtitle),
+                  namedLocation: context.namedLocation('chainOptions'),
+                ),
+              SettingsSection(
+                title: t.pages.settings.routing.title,
+                icon: Icons.route_rounded,
+                namedLocation: context.namedLocation('routingOptions'),
+              ),
+              SettingsSection(
+                title: t.pages.settings.dns.title,
+                icon: Icons.dns_rounded,
+                namedLocation: context.namedLocation('dnsOptions'),
+              ),
+              SettingsSection(
+                title: t.pages.settings.inbound.title,
+                icon: Icons.input_rounded,
+                namedLocation: context.namedLocation('inboundOptions'),
+              ),
+              SettingsSection(
+                title: t.pages.settings.tlsTricks.title,
+                icon: Icons.content_cut_rounded,
+                namedLocation: context.namedLocation('tlsTricks'),
+              ),
+            ],
+          ),
+          _SettingsGroup(
+            children: [
+              if ((PlatformUtils.isIOS || PlatformUtils.isMacOS) &&
+                  ref.watch(hiddifyCoreServiceProvider).core.hasVpnProfile)
+                ListTile(
+                  title: Text(t.pages.settings.resetTunnel),
+                  leading: const Icon(Icons.autorenew_rounded),
+                  onTap: () async {
+                    await ref.read(resetTunnelNotifierProvider.notifier).run();
+                  },
+                ),
+              if (Breakpoint(context).isMobile()) ...[
+                SettingsSection(
+                  title: t.pages.logs.title,
+                  icon: Icons.description_rounded,
+                  namedLocation: context.namedLocation('logs'),
+                ),
+                SettingsSection(
+                  title: t.pages.about.title,
+                  icon: Icons.info_rounded,
+                  // Kaser: the version lives here now, muted, instead of in the home header.
+                  subtitle: Text(
+                    ref.watch(appInfoProvider).valueOrNull?.presentVersion ?? '',
+                    style: const TextStyle(color: KaserPalette.muted),
+                  ),
+                  namedLocation: context.namedLocation('about'),
+                ),
+              ],
+            ],
+          ),
         ],
       ),
+    );
+  }
+}
+
+/// Kaser: one rounded navy surface holding related settings rows, with a hairline between
+/// them. The margin keeps the groups apart without giving each one a header.
+class _SettingsGroup extends StatelessWidget {
+  const _SettingsGroup({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = <Widget>[];
+    for (final child in children) {
+      if (rows.isNotEmpty) rows.add(const Divider(height: 1));
+      rows.add(child);
+    }
+    if (rows.isEmpty) return const SizedBox.shrink();
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
+      ),
+      child: Column(mainAxisSize: MainAxisSize.min, children: rows),
     );
   }
 }
