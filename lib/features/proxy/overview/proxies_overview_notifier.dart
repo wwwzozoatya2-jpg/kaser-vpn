@@ -269,33 +269,62 @@ class ProxiesOverviewNotifier extends _$ProxiesOverviewNotifier with AppLogger {
   //   }
   // }
 
+  /// The switch this page has on the core right now, if any. A tap and the card asking again as
+  /// the group updates used to put two selections on the same group at once.
+  String? _switching;
+
   Future<void> changeProxy(String groupTag, String outboundTag) async {
     loggy.debug("changing proxy, group: [$groupTag] - outbound: [$outboundTag]");
     if (!state.hasValue) return;
-    final outbounds = state.value!;
-    await ref.read(hapticServiceProvider.notifier).lightImpact();
-    final selected = await ref
-        .read(proxyRepositoryProvider)
-        .selectProxy(groupTag, outboundTag)
-        .map((_) => true)
-        .getOrElse((err) {
-          loggy.warning("error selecting outbound", err);
-          // thrown from a tap, the error reached no one and the tap seemed ignored
-          final t = ref.read(translationsProvider).requireValue;
-          ref.read(inAppNotificationControllerProvider).showErrorToast(t.pages.proxies.switchFailed);
-          return false;
-        })
-        .run();
-    if (!selected) return;
-    await _rememberPick(outboundTag);
-    final row = outbounds.items.indexWhere((e) => e.tag == outboundTag);
-    if (row != -1) _pinned = (tag: outboundTag, index: row);
-    final newselected = outbounds.items.where((e) => e.tag == outboundTag).firstOrNull;
-    if (newselected != null) {
-      newselected.isSelected = true;
-      outbounds.selected = newselected.tag;
-      state = AsyncValue.data(outbounds);
+    if (_switching == outboundTag) {
+      loggy.debug("a switch to [$outboundTag] is already on its way, not sending it twice");
+      return;
     }
+    _switching = outboundTag;
+    try {
+      final outbounds = state.value!;
+      await ref.read(hapticServiceProvider.notifier).lightImpact();
+      final answered = await ref
+          .read(proxyRepositoryProvider)
+          .selectProxy(groupTag, outboundTag)
+          .map((_) => true)
+          .getOrElse((err) {
+            loggy.warning("error selecting outbound", err);
+            return false;
+          })
+          .run();
+      // A call that did not answer is not a switch that failed: the core swaps the selection
+      // before it closes the old connections, so a slow answer (or a deadline) can hide a switch
+      // that landed. Ask the group what it selected instead of telling him it failed.
+      final selected = answered || await _waitForSelection(outboundTag);
+      if (!selected) {
+        // thrown from a tap, the error reached no one and the tap seemed ignored
+        final t = ref.read(translationsProvider).requireValue;
+        ref.read(inAppNotificationControllerProvider).showErrorToast(t.pages.proxies.switchFailed);
+        return;
+      }
+      await _rememberPick(outboundTag);
+      final row = outbounds.items.indexWhere((e) => e.tag == outboundTag);
+      if (row != -1) _pinned = (tag: outboundTag, index: row);
+      final newselected = outbounds.items.where((e) => e.tag == outboundTag).firstOrNull;
+      if (newselected != null) {
+        newselected.isSelected = true;
+        outbounds.selected = newselected.tag;
+        state = AsyncValue.data(outbounds);
+      }
+    } finally {
+      if (_switching == outboundTag) _switching = null;
+    }
+  }
+
+  /// The group's own word on what it selected, for a switch whose call did not answer in time.
+  Future<bool> _waitForSelection(String tag, {Duration limit = const Duration(seconds: 3)}) async {
+    final deadline = DateTime.now().add(limit);
+    while (DateTime.now().isBefore(deadline)) {
+      if (state.value?.selected == tag) return true;
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    return state.value?.selected == tag;
   }
 
   /// Keeps the pick for the next connection, so a reconnect cannot drop the server he chose.
