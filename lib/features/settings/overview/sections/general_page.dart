@@ -10,6 +10,7 @@ import 'package:hiddify/features/auto_start/notifier/auto_start_notifier.dart';
 import 'package:flutter/services.dart';
 import 'package:hiddify/features/common/general_pref_tiles.dart';
 import 'package:hiddify/features/kaser/kaser_device.dart';
+import 'package:hiddify/features/kaser/kaser_strings.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/features/app_update/widget/storage_tile.dart';
 import 'package:hiddify/features/settings/widget/preference_tile.dart';
@@ -24,6 +25,7 @@ class GeneralPage extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(translationsProvider).requireValue;
+    final strings = KaserStrings.of(context);
 
     return Scaffold(
       appBar: AppBar(title: Text(t.pages.settings.general.title)),
@@ -37,7 +39,7 @@ class GeneralPage extends HookConsumerWidget {
           switch (ref.watch(kaserIdentityProvider)) {
             AsyncData(:final value) => ListTile(
               leading: const Icon(Icons.verified_user_outlined),
-              title: const Text('معرّف جهازك', textDirection: TextDirection.rtl),
+              title: Text(strings.deviceId),
               subtitle: Text(
                 KaserDeviceCard.groupedId(value.id),
                 textDirection: TextDirection.ltr,
@@ -47,7 +49,7 @@ class GeneralPage extends HookConsumerWidget {
                 Clipboard.setData(ClipboardData(text: value.id));
                 ScaffoldMessenger.of(
                   context,
-                ).showSnackBar(const SnackBar(content: Text('اتنسخ ✓'), duration: Duration(seconds: 1)));
+                ).showSnackBar(SnackBar(content: Text(strings.copied), duration: const Duration(seconds: 1)));
               },
             ),
             _ => const SizedBox.shrink(),
@@ -69,11 +71,8 @@ class GeneralPage extends HookConsumerWidget {
             // Kaser: the phone connects by itself when it starts, so he does not have to open
             // the app and press connect after every reboot.
             SwitchListTile.adaptive(
-              title: const Text('اتصال تلقائي عند تشغيل الجهاز', textDirection: TextDirection.rtl),
-              subtitle: const Text(
-                'يوصل لوحده أول ما الموبايل يفتح، بدل ما تفتح التطبيق وتدوس اتصال',
-                textDirection: TextDirection.rtl,
-              ),
+              title: Text(strings.connectOnBoot),
+              subtitle: Text(strings.connectOnBootHint),
               secondary: const Icon(Icons.power_settings_new_rounded),
               value: ref.watch(Preferences.connectOnBoot),
               onChanged: ref.read(Preferences.connectOnBoot.notifier).update,
