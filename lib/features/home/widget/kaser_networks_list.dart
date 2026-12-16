@@ -13,6 +13,7 @@ import 'package:hiddify/core/theme/app_theme.dart';
 import 'package:hiddify/core/preferences/preferences_provider.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
 import 'package:hiddify/features/home/widget/kaser_config_groups.dart';
+import 'package:hiddify/features/kaser/kaser_device.dart';
 import 'package:hiddify/features/kaser/kaser_strings.dart';
 import 'package:hiddify/features/profile/data/profile_data_providers.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
@@ -21,6 +22,7 @@ import 'package:hiddify/features/proxy/data/proxy_data_providers.dart';
 import 'package:hiddify/features/proxy/overview/proxies_overview_notifier.dart';
 import 'package:hiddify/utils/custom_loggers.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// Where the pick is kept, also while the service is down: it is applied as soon as the core
 /// carries the server, so a manual choice outlives a connection.
@@ -219,6 +221,33 @@ final kaserProbes = ValueNotifier<Map<String, int>>(const {});
 /// test while connected, or the probe's handshake and request. The rest only reached the server.
 final kaserThrough = ValueNotifier<Set<String>>(const {});
 
+/// Where the last numbers are kept, so a cold start shows them at first paint instead of an empty
+/// column until the first test round finishes.
+const _probesKey = "kaser.probe-delays";
+bool _probesLoaded = false;
+
+void kaserProbesLoad(SharedPreferences? prefs) {
+  if (_probesLoaded || prefs == null) return;
+  _probesLoaded = true;
+  if (kaserProbes.value.isNotEmpty) return;
+  try {
+    final raw = prefs.getString(_probesKey);
+    if (raw == null) return;
+    final decoded = jsonDecode(raw) as Map<String, dynamic>;
+    kaserProbes.value = {
+      for (final e in decoded.entries)
+        if (e.value is int && (e.value as int) > 0) e.key: e.value as int,
+    };
+  } catch (_) {}
+}
+
+Future<void> kaserProbesSave() async {
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_probesKey, jsonEncode(kaserProbes.value));
+  } catch (_) {}
+}
+
 /// Protocols that do not run over TCP: a TCP connection says nothing about them.
 const _udpTypes = {'hysteria', 'hysteria2', 'tuic', 'wireguard'};
 
@@ -281,6 +310,7 @@ abstract class KaserProbe {
           }
           kaserProbes.value = delays;
           kaserThrough.value = through;
+          unawaited(kaserProbesSave());
           return;
         }
       }
@@ -310,6 +340,7 @@ abstract class KaserProbe {
       await Future.wait([for (var w = 0; w < _workers; w++) worker()]);
       kaserProbes.value = delays;
       kaserThrough.value = through;
+      unawaited(kaserProbesSave());
     } catch (_) {
       // a test that fails leaves the last results as they were
     } finally {
@@ -634,6 +665,13 @@ class KaserNetworksList extends HookConsumerWidget with InfraLogger {
     final probes = useValueListenable(kaserProbes);
     final serviceRunning = ref.watch(serviceRunningProvider);
 
+    // The list he sees is the worker's config list, so the panel's group map is asked for with it:
+    // every reload of the list also brings the groups, and the tabs are drawn with the servers.
+    useEffect(() {
+      unawaited(kaserCheckVersion(ref));
+      return null;
+    }, [profileId, profileStamp]);
+
     Future<void> testNow({bool force = false}) => KaserProbe.run(
       items,
       minGap: force ? const Duration(seconds: 30) : const Duration(minutes: 2),
@@ -852,6 +890,9 @@ class KaserNetworkSheet extends HookConsumerWidget {
     final fastest = kaserFastest(items, delayOf, through: throughOf);
     useEffect(() {
       onOpen?.call();
+      // Opening the sheet is the refresh he taps: the config list and the panel's groups come back
+      // in the same action, so the tabs are there when it finishes.
+      unawaited(kaserRefreshList(ref));
       return null;
     }, const []);
 
