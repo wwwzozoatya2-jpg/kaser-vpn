@@ -76,7 +76,7 @@ class KaserOfflineProxyList extends HookConsumerWidget {
       // same action, so a config added to a group in the panel shows under its tab at once
       // instead of at the next version check.
       onRefresh: () async {
-        await kaserCheckVersion(ref);
+        await kaserRefreshList(ref);
         await KaserProbe.run(items, minGap: Duration.zero);
       },
       child: ListView.separated(
