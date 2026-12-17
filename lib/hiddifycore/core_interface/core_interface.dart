@@ -156,6 +156,12 @@ class CoreInterface {
     return true;
   }
 
+  /// Rebuilds the clients after the channel under them died, on the same ports and with the same
+  /// credentials. The channel is the part a dropped connection leaves unusable, and only the
+  /// platform that owns it can replace it: a dead HTTP/2 transport fails every call on it until
+  /// something else sets the core up again. False where there is nothing to rebuild.
+  Future<bool> rebuildClients() async => false;
+
   bool isInitialized() {
     try {
       final _ = bgClient; // Check whether the late client field has been initialized.
