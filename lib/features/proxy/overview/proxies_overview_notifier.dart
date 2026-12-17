@@ -13,6 +13,7 @@ import 'package:hiddify/features/proxy/data/proxy_data_providers.dart';
 import 'package:hiddify/features/proxy/widget/upload_speed.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/hiddifycore/generated/v2/hcore/hcore.pb.dart';
+import 'package:hiddify/hiddifycore/hiddify_core_service_provider.dart';
 import 'package:hiddify/hiddifycore/init_signal.dart';
 import 'package:hiddify/singbox/model/singbox_config_enum.dart';
 import 'package:hiddify/utils/riverpod_utils.dart';
@@ -278,6 +279,23 @@ class ProxiesOverviewNotifier extends _$ProxiesOverviewNotifier with AppLogger {
     if (!state.hasValue) return;
     if (_switching == outboundTag) {
       loggy.debug("a switch to [$outboundTag] is already on its way, not sending it twice");
+      return;
+    }
+    // A switch on a core that cannot take it is not a select. Switching away from a config whose
+    // core is dead used to fire the select at a core that was going down: the call failed on a
+    // closing transport, the page went blank, and the toast said his switch failed. Keep the pick
+    // and bring the connection back with it instead.
+    final core = ref.read(hiddifyCoreServiceProvider);
+    if (core.coreUnavailable || !ref.read(serviceRunningProvider)) {
+      loggy.info("not switching on a core that is down; keeping [$outboundTag] for the next connection");
+      await _rememberPick(outboundTag);
+      final row = state.value?.items.indexWhere((e) => e.tag == outboundTag) ?? -1;
+      if (row != -1) _pinned = (tag: outboundTag, index: row);
+      // He wanted a connection and the core is gone rather than on its way down: bring it back with
+      // the pick he just made, which the next connection applies.
+      if (!core.coreUnavailable && ref.read(Preferences.startedByUser)) {
+        unawaited(ref.read(connectionNotifierProvider.notifier).mayConnect());
+      }
       return;
     }
     _switching = outboundTag;
