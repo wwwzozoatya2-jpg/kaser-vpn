@@ -15,6 +15,7 @@ import 'package:meta/meta.dart';
 import 'package:neat_periodic_task/neat_periodic_task.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:hiddify/hiddifycore/hiddify_core_service_provider.dart';
 
 part 'profiles_update_notifier.g.dart';
 
@@ -111,6 +112,12 @@ class ForegroundProfilesUpdateNotifier extends _$ForegroundProfilesUpdateNotifie
   Future<void> updateProfiles() async {
     if (_running) {
       loggy.debug("a refresh is already running, skipping this one");
+      return;
+    }
+    // A download started while the core is stopping or restarting lands on a transport that is
+    // closing: its failure is the app's own doing, not the subscription's. The next cycle runs it.
+    if (ref.read(hiddifyCoreServiceProvider).coreTransitioning) {
+      loggy.debug("the core is stopping or restarting, not downloading now");
       return;
     }
     _running = true;
