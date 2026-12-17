@@ -45,6 +45,10 @@ class CoreInterfaceMobile extends CoreInterface with InfraLogger {
 
   bool _isMtlsMode(int mode) => mode == 1 || mode == 2;
 
+  /// Whether setup has run: the credentials and the identity are only known from then on, so a
+  /// rebuild before it would replace a working channel with one that cannot authenticate.
+  bool _setUp = false;
+
   @override
   // Platform VPN/service status is the source of truth on mobile (survives app relaunch).
   Stream<CoreStatus>? get managedStatus => _managedStatus.stream;
@@ -154,7 +158,35 @@ class CoreInterfaceMobile extends CoreInterface with InfraLogger {
     if (await isPortOpen('127.0.0.1', portBack)) {
       _isBgClientAvailable = true;
     }
+    _setUp = true;
     return '';
+  }
+
+  /// Replaces the channels without touching the core: the same ports and the same credentials,
+  /// only a transport that stopped answering is replaced. A dropped connection (a weak network, a
+  /// service that restarted) leaves the old channel unusable for every later call, and until now
+  /// only the next resume built a new one.
+  @override
+  Future<bool> rebuildClients() async {
+    if (!_setUp) return false;
+    final previous = [_fgChannel, _bgChannel];
+    _fgChannel = ClientChannel(
+      '127.0.0.1',
+      port: portFront,
+      options: ChannelOptions(credentials: _credentials),
+    );
+    _bgChannel = ClientChannel(
+      '127.0.0.1',
+      port: portBack,
+      options: ChannelOptions(credentials: _credentials),
+    );
+    fgClient = CoreClient(_fgChannel!);
+    bgClient = CoreClient(_bgChannel!);
+    for (final channel in previous) {
+      unawaited(channel?.shutdown());
+    }
+    loggy.warning('rebuilt the gRPC channels: the old one stopped answering');
+    return true;
   }
 
   void _applyNativeStatusPayload(dynamic payload) {
