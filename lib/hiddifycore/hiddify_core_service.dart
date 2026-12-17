@@ -27,6 +27,11 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:logging/logging.dart' as logging;
 import 'package:rxdart/rxdart.dart';
 
+/// How many times a stream is re-armed on a fresh channel before a channel loss is reported as it
+/// is. Enough to ride out a service that is coming back, few enough that a core which is really gone
+/// does not spin.
+const _maxChannelRearms = 3;
+
 class HiddifyCoreService with InfraLogger {
   HiddifyCoreService(this.ref);
   final Ref ref;
@@ -463,14 +468,25 @@ class HiddifyCoreService with InfraLogger {
       loggy.debug("core is not initialized, returning empty group stream");
       return;
     }
-    try {
-      yield* core.bgClient
-          .outboundsInfo(Empty())
-          .cancelOnUnsubscribe
-          .map((event) => event.items.isEmpty ? null : event.items.first);
-    } catch (e) {
-      loggy.error("error watching group: $e");
-      rethrow;
+    // A channel that died is not the end of the stream: it is re-armed on a fresh one, a few times,
+    // so the page keeps the group it had and picks up again instead of staying empty until the next
+    // resume.
+    for (var attempt = 0; ; attempt++) {
+      try {
+        yield* core.bgClient
+            .outboundsInfo(Empty())
+            .cancelOnUnsubscribe
+            .map((event) => event.items.isEmpty ? null : event.items.first);
+        return;
+      } catch (e) {
+        if (!isCoreGoneError(e) || attempt >= _maxChannelRearms) {
+          loggy.error("error watching group: $e");
+          rethrow;
+        }
+        loggy.warning('the group stream lost the core channel; re-arming on a new one: $e');
+        if (!await _rebuildChannel()) rethrow;
+        await Future<void>.delayed(const Duration(seconds: 1));
+      }
     }
     // //emitting first event immediately
     // yield* core.bgClient.outboundsInfo(Empty()).take(1).map((event) => event.items.isEmpty ? null : event.items.first);
@@ -486,15 +502,23 @@ class HiddifyCoreService with InfraLogger {
       return;
     }
 
-    try {
-      yield* core.bgClient
-          .mainOutboundsInfo(Empty())
-          .cancelOnUnsubscribe
-          .map((event) => latest = event)
-          .startWith(latest);
-    } catch (e) {
-      loggy.error("error watching active groups: $e");
-      rethrow;
+    for (var attempt = 0; ; attempt++) {
+      try {
+        yield* core.bgClient
+            .mainOutboundsInfo(Empty())
+            .cancelOnUnsubscribe
+            .map((event) => latest = event)
+            .startWith(latest);
+        return;
+      } catch (e) {
+        if (!isCoreGoneError(e) || attempt >= _maxChannelRearms) {
+          loggy.error("error watching active groups: $e");
+          rethrow;
+        }
+        loggy.warning('the group stream lost the core channel; re-arming on a new one: $e');
+        if (!await _rebuildChannel()) rethrow;
+        await Future<void>.delayed(const Duration(seconds: 1));
+      }
     }
   }
 
@@ -511,16 +535,47 @@ class HiddifyCoreService with InfraLogger {
     }
   }
 
+  /// A channel rebuild already on its way: every stream and call notices the same loss at once,
+  /// and rebuilding once is enough for all of them.
+  Future<bool>? _rebuilding;
+
+  Future<bool> _rebuildChannel() {
+    final pending = _rebuilding;
+    if (pending != null) return pending;
+    final future = core.rebuildClients();
+    _rebuilding = future;
+    return future.whenComplete(() {
+      if (identical(_rebuilding, future)) _rebuilding = null;
+    });
+  }
+
+  /// Runs [call] on the core's channel, and when the channel itself went away (a transport that
+  /// closed under us, which a weak network does to the service's gRPC server) rebuilds it and runs
+  /// [call] once more. Without this, one dropped transport made every later call fail until the app
+  /// was resumed, and each failure looked like a failure of the thing he asked for.
+  Future<T> _withChannel<T>(Future<T> Function() call) async {
+    try {
+      return await call();
+    } catch (error) {
+      if (!isCoreGoneError(error)) rethrow;
+      loggy.warning('the core channel went away; rebuilding it and trying once more: $error');
+      if (!await _rebuildChannel()) rethrow;
+      return await call();
+    }
+  }
+
   TaskEither<String, Unit> selectOutbound(String groupTag, String outboundTag) {
     return TaskEither(() async {
       loggy.debug("selecting outbound");
       try {
-        final res = await core.bgClient.selectOutbound(
-          SelectOutboundRequest(groupTag: groupTag, outboundTag: outboundTag),
-          // The core swaps the selection first, then closes every connection the group carries
-          // before it answers. On a busy tunnel that can outlast a second, and a deadline there
-          // read as "the switch failed" while the core had already switched.
-          options: CallOptions(timeout: const Duration(seconds: 5)),
+        final res = await _withChannel(
+          () => core.bgClient.selectOutbound(
+            SelectOutboundRequest(groupTag: groupTag, outboundTag: outboundTag),
+            // The core swaps the selection first, then closes every connection the group carries
+            // before it answers. On a busy tunnel that can outlast a second, and a deadline there
+            // read as "the switch failed" while the core had already switched.
+            options: CallOptions(timeout: const Duration(seconds: 5)),
+          ),
         );
         if (res.code != ResponseCode.OK) return left("${res.code} ${res.message}");
 
@@ -538,7 +593,7 @@ class HiddifyCoreService with InfraLogger {
     return TaskEither(() async {
       loggy.debug("url test");
       try {
-        final res = await core.bgClient.urlTest(UrlTestRequest(tag: tag, tags: tags));
+        final res = await _withChannel(() => core.bgClient.urlTest(UrlTestRequest(tag: tag, tags: tags)));
         if (res.code != ResponseCode.OK) return left("${res.code} ${res.message}");
 
         return right(unit);
