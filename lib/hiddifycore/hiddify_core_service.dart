@@ -102,7 +102,7 @@ class HiddifyCoreService with InfraLogger {
   }
 
   TaskEither<String, Unit> setup() {
-    return TaskEither(() async {
+    return TaskEither(() => _duringTransition(() async {
       // the status listener in place stops counting before its channel is replaced
       _statusListener++;
       try {
@@ -138,7 +138,7 @@ class HiddifyCoreService with InfraLogger {
       } catch (e) {
         return left(e.toString());
       }
-    });
+    }));
   }
 
   TaskEither<String, Unit> changeOptions(SingboxConfigOption options) {
@@ -294,7 +294,7 @@ class HiddifyCoreService with InfraLogger {
   }
 
   TaskEither<String, Unit> stop() {
-    return TaskEither(() async {
+    return TaskEither(() => _duringTransition(() async {
       loggy.debug("stopping");
       // a start still waiting gives up, whoever manages the core
       _stopRequests.add(_stopRequests.value + 1);
@@ -335,7 +335,7 @@ class HiddifyCoreService with InfraLogger {
       statusController.add(currentState = const CoreStatus.stopped());
       if (errMsg.isNotEmpty) return left(errMsg);
       return right(unit);
-    });
+    }));
   }
 
   /// Sends a stop and waits for the core to report STOPPED; the core answers the call at once.
@@ -394,7 +394,7 @@ class HiddifyCoreService with InfraLogger {
   }
 
   TaskEither<String, Unit> restart(String path, String name, bool disableMemoryLimit) {
-    return TaskEither(() async {
+    return TaskEither(() => _duringTransition(() async {
       loggy.debug("restarting");
       if (core.managesLifecycle) {
         try {
@@ -436,7 +436,7 @@ class HiddifyCoreService with InfraLogger {
       //   await startListeningLogs("bg", core.bgClient);
       // }
       // return right(unit);
-    });
+    }));
   }
 
   TaskEither<String, Unit> resetTunnel() {
@@ -484,6 +484,7 @@ class HiddifyCoreService with InfraLogger {
           rethrow;
         }
         loggy.warning('the group stream lost the core channel; re-arming on a new one: $e');
+        _channelDead = true;
         if (!await _rebuildChannel()) rethrow;
         await Future<void>.delayed(const Duration(seconds: 1));
       }
@@ -516,6 +517,7 @@ class HiddifyCoreService with InfraLogger {
           rethrow;
         }
         loggy.warning('the group stream lost the core channel; re-arming on a new one: $e');
+        _channelDead = true;
         if (!await _rebuildChannel()) rethrow;
         await Future<void>.delayed(const Duration(seconds: 1));
       }
@@ -539,13 +541,19 @@ class HiddifyCoreService with InfraLogger {
   /// and rebuilding once is enough for all of them.
   Future<bool>? _rebuilding;
 
+  /// Whether the last call or stream on this channel failed because the transport went away: the
+  /// next call rebuilds before it asks, instead of spending itself on a channel that is dead.
+  bool _channelDead = false;
+
   Future<bool> _rebuildChannel() {
     final pending = _rebuilding;
     if (pending != null) return pending;
     final future = core.rebuildClients();
     _rebuilding = future;
-    return future.whenComplete(() {
+    return future.then((rebuilt) {
       if (identical(_rebuilding, future)) _rebuilding = null;
+      if (rebuilt) _channelDead = false;
+      return rebuilt;
     });
   }
 
@@ -554,18 +562,46 @@ class HiddifyCoreService with InfraLogger {
   /// [call] once more. Without this, one dropped transport made every later call fail until the app
   /// was resumed, and each failure looked like a failure of the thing he asked for.
   Future<T> _withChannel<T>(Future<T> Function() call) async {
+    // A channel that failed this way is dead until it is replaced: replace it before asking, so the
+    // call is not spent on a transport that is already gone.
+    if (_channelDead) await _rebuildChannel();
     try {
       return await call();
     } catch (error) {
       if (!isCoreGoneError(error)) rethrow;
+      _channelDead = true;
       loggy.warning('the core channel went away; rebuilding it and trying once more: $error');
       if (!await _rebuildChannel()) rethrow;
       return await call();
     }
   }
 
+  /// How many transitions (a stop, a start, a restart, a setup) are in progress. A core on its way
+  /// down or up cannot take a switch, a test or an outbound call: the call fails on a transport that
+  /// is closing and the failure reads as his mistake, so those calls are dropped while it is set.
+  int _transitions = 0;
+
+  bool get coreTransitioning => _transitions > 0;
+
+  /// The core cannot take a switch or a test right now: it is stopping, stopped, or in the middle
+  /// of a stop, a start or a restart.
+  bool get coreUnavailable => coreTransitioning || currentState is CoreStopping || currentState is CoreStopped;
+
+  Future<T> _duringTransition<T>(Future<T> Function() body) async {
+    _transitions++;
+    try {
+      return await body();
+    } finally {
+      _transitions--;
+    }
+  }
+
   TaskEither<String, Unit> selectOutbound(String groupTag, String outboundTag) {
     return TaskEither(() async {
+      if (coreUnavailable) {
+        loggy.info("not switching to [$outboundTag]: the core is not taking calls right now");
+        return left("the core is stopping");
+      }
       loggy.debug("selecting outbound");
       try {
         final res = await _withChannel(
@@ -591,6 +627,10 @@ class HiddifyCoreService with InfraLogger {
   /// a few at a time, also the ones keep top left at rest.
   TaskEither<String, Unit> urlTest(String tag, {List<String> tags = const []}) {
     return TaskEither(() async {
+      if (coreUnavailable) {
+        loggy.info("not testing [$tag]: the core is not taking calls right now");
+        return left("the core is stopping");
+      }
       loggy.debug("url test");
       try {
         final res = await _withChannel(() => core.bgClient.urlTest(UrlTestRequest(tag: tag, tags: tags)));
