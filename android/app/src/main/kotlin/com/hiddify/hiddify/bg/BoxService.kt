@@ -55,6 +55,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 
 class BoxService(
@@ -376,6 +377,23 @@ class BoxService(
         }
     }
 
+    /** How long the core is given to close before the process is ended instead. */
+    private val closeCeiling = 8_000L
+
+    /** Whether [port] stops answering within [within]: the core's gRPC server is gone with it. */
+    private suspend fun portReleased(port: Int, within: Long): Boolean {
+        val deadline = System.currentTimeMillis() + within
+        while (System.currentTimeMillis() < deadline) {
+            val open = runCatching {
+                java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", port), 300) }
+                true
+            }.getOrDefault(false)
+            if (!open) return true
+            delay(300)
+        }
+        return false
+    }
+
     /**
      * Takes everything down: the receiver, the notification, the TUN, the core and its gRPC
      * servers, the network monitor, and the service. A stop and a failed start both end here; a
@@ -404,10 +422,37 @@ class BoxService(
         // Closing stops the core, which can take seconds: never on the main thread, or the
         // app freezes while it disconnects.
         val closeStart = System.currentTimeMillis()
+        // The close is a blocking call into the core, and a core that is half dead can sit in it for
+        // minutes: the stop then never finished, the app was told the connection was down while
+        // :17079 was still listening, and the next connect raced a core that was still there.
+        // Each close gets a slice of one ceiling, and what did not return is named in the log.
+        val closeDeadline = closeStart + closeCeiling
         for (mode in linkedSetOf(grpcSetupMode, 2L, 4L)) {
-            runCatching { Mobile.close(mode) }.onFailure { Log.e(TAG, "closing the core ($mode)", it) }
+            val left = closeDeadline - System.currentTimeMillis()
+            if (left <= 0) {
+                Log.w(TAG, "no time left to close the core (mode $mode)")
+                break
+            }
+            val returned = withTimeoutOrNull(left) {
+                withContext(Dispatchers.IO) {
+                    runCatching { Mobile.close(mode) }.onFailure { Log.e(TAG, "closing the core ($mode)", it) }
+                }
+            }
+            if (returned == null) Log.w(TAG, "closing the core (mode $mode) did not return in ${left}ms")
         }
         Log.i(TAG, "core closed in ${System.currentTimeMillis() - closeStart}ms")
+        if (!portReleased(Settings.grpcServiceModePort, closeCeiling)) {
+            // The core kept its gRPC server and its TUN. Both live in this process, so the only way
+            // to release them is to end it: a fresh start is what he does by hand today.
+            Log.w(TAG, "port ${Settings.grpcServiceModePort} is still open after closing the core; ending the process")
+            withContext(Dispatchers.Main) {
+                status.value = Status.Stopped
+                notification.close()
+                service.stopSelf()
+            }
+            delay(500)
+            android.os.Process.killProcess(android.os.Process.myPid())
+        }
         // after the core: until it is closed it may still ask for the default network
         DefaultNetworkMonitor.stop()
         withContext(Dispatchers.Main) {
