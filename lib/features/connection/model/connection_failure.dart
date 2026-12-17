@@ -3,6 +3,7 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/model/failures.dart';
 import 'package:hiddify/features/settings/model/config_option_failure.dart';
+import 'package:hiddify/hiddifycore/grpc_errors.dart';
 
 part 'connection_failure.freezed.dart';
 
@@ -50,9 +51,23 @@ sealed class ConnectionFailure with _$ConnectionFailure, Failure {
     _ => ConnectionFailure.unexpected(error, stackTrace),
   };
 
+  /// Whether this failure only says that the core's channel went away: a transport that closed
+  /// under a call while the core was stopping, restarting or unreachable. That is not something to
+  /// put in front of him, and not a failure of what he asked for.
+  bool get isChannelLoss => switch (this) {
+    UnexpectedConnectionFailure(:final error) => isCoreGoneError(error),
+    _ => false,
+  };
+
   @override
   ({String type, String? message}) present(TranslationsEn t) {
     return switch (this) {
+      // a transport that closed under a call is not a message for him, and its raw gRPC text is
+      // not a sentence: it gets the plain wording, and the caller does not show a dialog for it
+      UnexpectedConnectionFailure(:final error) when error != null && isCoreGoneError(error) => (
+        type: t.errors.connectivity.core,
+        message: null,
+      ),
       UnexpectedConnectionFailure(:final error) when error != null => (
         type: t.errors.connectivity.unexpected,
         message: "$error",
