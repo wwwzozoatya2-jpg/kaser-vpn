@@ -217,6 +217,10 @@ class ConnectionNotifier extends _$ConnectionNotifier with AppLogger {
       await _connectionRepo.reconnect(profile, ref.read(Preferences.disableMemoryLimit)).mapLeft((err) async {
         loggy.warning("error reconnecting", err);
         state = AsyncError(err, StackTrace.current);
+        if (err.isChannelLoss) {
+          loggy.info("the reconnect failed on a closed core channel; not showing it");
+          return;
+        }
         await ref
             .read(dialogNotifierProvider.notifier)
             .showCustomAlertFromErr(err.present(ref.read(translationsProvider).requireValue));
@@ -309,6 +313,13 @@ class ConnectionNotifier extends _$ConnectionNotifier with AppLogger {
       // Prefer Disconnected(failure) over AsyncError so the button shows failed + details,
       // and a late bare Disconnected from the status stream is less likely to erase it.
       state = AsyncData(Disconnected(err));
+      // A transport that closed while the core was stopping or restarting is not a failure to put
+      // in front of him: the app was already on its way somewhere else.
+      if (err.isChannelLoss) {
+        loggy.info("the connect failed on a closed core channel; not showing it");
+        await startedByUser.update(false);
+        return;
+      }
       if (window != null) {
         await window.show().catchError((Object e) => loggy.warning("could not show the window", e));
       }
@@ -353,9 +364,11 @@ class ConnectionNotifier extends _$ConnectionNotifier with AppLogger {
     state = const AsyncData(Disconnecting());
     await _connectionRepo.disconnect().mapLeft((err) {
       loggy.warning("error disconnecting", err);
-      ref
-          .read(dialogNotifierProvider.notifier)
-          .showCustomAlertFromErr(err.present(ref.read(translationsProvider).requireValue));
+      if (!err.isChannelLoss) {
+        ref
+            .read(dialogNotifierProvider.notifier)
+            .showCustomAlertFromErr(err.present(ref.read(translationsProvider).requireValue));
+      }
       state = AsyncError(err, StackTrace.current);
     }).run();
   }
