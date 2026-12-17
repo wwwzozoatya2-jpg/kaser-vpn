@@ -140,7 +140,13 @@ class TunnelWatchdog(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.d(TAG, "group stream: ${e.message}")
+                if (channelLost(e)) {
+                    Log.d(TAG, "group stream lost the channel: ${e.message}")
+                    client = null
+                    groups = null
+                } else {
+                    Log.d(TAG, "group stream: ${e.message}")
+                }
                 delay(5_000)
             } finally {
                 runCatching { requests?.close() }
@@ -167,12 +173,14 @@ class TunnelWatchdog(
         }
         val core = coreClient() ?: return
         val active = activeTag(core) ?: return
-        if (healthy(core, active)) {
+        val first = healthy(core, active) ?: return lostChannel()
+        if (first) {
             recovered(active)
             return
         }
         delay(retestGap)
-        if (healthy(core, active)) {
+        val second = healthy(core, active) ?: return lostChannel()
+        if (second) {
             recovered(active)
             return
         }
@@ -182,7 +190,7 @@ class TunnelWatchdog(
         Log.i(TAG, "the tunnel stopped carrying traffic; bringing it back")
 
         // 1. another member and back: the selection changes, so the core drops the dead connections
-        if (roundTrip(core, active) && healthy(core, active)) {
+        if (roundTrip(core, active) && healthy(core, active) == true) {
             recovered(active)
             return
         }
@@ -192,7 +200,7 @@ class TunnelWatchdog(
         if (fastest != null && fastest != active) {
             select(core, fastest)
             delay(4_000)
-            if (healthy(core, fastest)) {
+            if (healthy(core, fastest) == true) {
                 Log.i(TAG, "moved the connection to $fastest")
                 backoff = 0
                 onRecovered(fastest)
@@ -222,10 +230,15 @@ class TunnelWatchdog(
      * number in place, so a value that never changed is not proof of anything, and the check waits
      * past the core's own five second timeout before trusting a number that was already there.
      */
-    private suspend fun healthy(core: CoreClient, tag: String): Boolean {
+    private suspend fun healthy(core: CoreClient, tag: String): Boolean? {
         val before = delayOf(tag)
+        var lost = false
         runCatching { core.UrlTest().executeBlocking(UrlTestRequest(tag = tag)) }
-            .onFailure { Log.d(TAG, "asking for a test of $tag: ${it.message}") }
+            .onFailure {
+                // a call that never reached the core says nothing about the tunnel
+                if (channelLost(it)) lost = true else Log.d(TAG, "asking for a test of $tag: ${it.message}")
+            }
+        if (lost) return null
         var waited = 0L
         while (waited < resultWait) {
             delay(500)
@@ -235,6 +248,41 @@ class TunnelWatchdog(
             if (now in 1 until timeoutDelay && (now != before || waited >= settleTime)) return true
         }
         return false
+    }
+
+    /**
+     * Whether [e] says only that the channel to the core went away, not that the tunnel is dead.
+     *
+     * A weak network closes the HTTP/2 transport under the gRPC client ("transport is closing",
+     * "Connection is being forcefully terminated", UNAVAILABLE), and every call on it then fails
+     * until a new client is made. A check that reads that as "nothing answers" would move him off a
+     * server that was fine, so it is treated as no answer at all.
+     */
+    private fun channelLost(e: Throwable): Boolean {
+        var current: Throwable? = e
+        var depth = 0
+        while (current != null && depth < 5) {
+            val text = "${current.message ?: ""} ${current::class.java.simpleName}"
+            if (text.contains("transport is closing", true)) return true
+            if (text.contains("forcefully terminated", true)) return true
+            if (text.contains("Connection error", true)) return true
+            if (text.contains("UNAVAILABLE", true)) return true
+            if (text.contains("unavailable", true) && text.contains("GrpcException", true)) return true
+            current = current.cause
+            depth++
+        }
+        return false
+    }
+
+    /**
+     * The channel died, which is not evidence about the tunnel: drop what came down it (a stale
+     * delay would otherwise be read as a live number) and let the group stream re-arm on a fresh
+     * client. Nothing is switched and no recovery is announced.
+     */
+    private fun lostChannel() {
+        Log.w(TAG, "the channel to the core went away; not judging the tunnel on it")
+        client = null
+        groups = null
     }
 
     private fun delayOf(tag: String): Int? {
