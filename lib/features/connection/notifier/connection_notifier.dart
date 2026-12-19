@@ -250,7 +250,11 @@ class ConnectionNotifier extends _$ConnectionNotifier with AppLogger {
   Future<ConnectionFailure?> _connect({bool reportFailure = true, bool showWindowOnFailure = false}) async {
     // UI can show Disconnected while a native start is still blocked on the macOS
     // serial queue. Stacking another start made that worse; cancel once, then retry.
-    if (_singleStart.isRunning && (state.valueOrNull is Disconnected || _singleStart.isStale)) {
+    // A start that is merely in flight is not stuck: while a restart runs the status reads
+    // Disconnected, and cancelling there sent a stop after the start, which the core then dropped
+    // ("start cancelled: stop requested"). Only a start that has outlived its bound is cancelled,
+    // and never over a transition the core is already running.
+    if (_singleStart.isRunning && _singleStart.isStale && !ref.read(hiddifyCoreServiceProvider).coreTransitioning) {
       loggy.warning("connect was blocked by a stuck in-flight start; cancelling then retrying");
       _connectEpoch++;
       _singleStart.reset();
