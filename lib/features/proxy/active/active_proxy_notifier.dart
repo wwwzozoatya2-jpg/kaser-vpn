@@ -241,20 +241,45 @@ class ActiveProxyNotifier extends _$ActiveProxyNotifier with AppLogger {
   Future<void> switchToLowest(String mainGroup) async {
     await ref.read(hapticServiceProvider.notifier).lightImpact();
     final target = _fastestInPickGroup() ?? lowestGroupTag;
-    final switched = await ref
-        .read(proxyRepositoryProvider)
-        .selectProxy(mainGroup, target)
-        .map((_) => true)
-        .getOrElse((err) {
-          loggy.warning("error switching to fastest", err);
-          final t = ref.read(translationsProvider).requireValue;
-          ref.read(inAppNotificationControllerProvider).showErrorToast(t.pages.proxies.switchFailed);
-          return false;
-        })
-        .run();
-    // the fastest is his newest pick: a reconnect must not bring the old server back
-    if (switched) {
-      await ref.read(sharedPreferencesProvider).value?.setString(kaserPickedTagPrefKey, target);
+    // The core says Started while its tunnel is dead, so its state cannot decide this: the path's
+    // own reachability can, and it is what the badge he is looking at shows. When his pick is not
+    // answering, a select sent at this core waits out its deadline and fails, so the switch is not
+    // a select at all: the connection comes back with the new server.
+    final health = ref.read(connectionHealthProvider);
+    if (health != null && health.pick == HealthState.failed) {
+      loggy.info("the pick is not answering; restarting with [$target] instead of selecting on it");
+      await _rememberFastest(target);
+      await _restartWithPick();
+      return;
+    }
+    final result = await ref.read(proxyRepositoryProvider).selectProxy(mainGroup, target).run();
+    if (result.isRight()) {
+      // the fastest is his newest pick: a reconnect must not bring the old server back
+      await _rememberFastest(target);
+      return;
+    }
+    // A select that did not answer says the core could not take the switch, not that the server is
+    // bad. Same outcome as above instead of an error and leaving him on the dead one.
+    loggy.warning("error switching to fastest: ${result.fold((err) => err, (_) => '')}");
+    await _rememberFastest(target);
+    await _restartWithPick();
+  }
+
+  /// The fastest is his newest pick: a reconnect must not bring the old server back.
+  Future<void> _rememberFastest(String tag) async {
+    await ref.read(sharedPreferencesProvider).value?.setString(kaserPickedTagPrefKey, tag);
+  }
+
+  /// Brings the connection back with the pick he just made: the next connection applies it, which
+  /// is the same road a switch away from a dead config takes.
+  Future<void> _restartWithPick() async {
+    final profile = await ref.read(activeProfileProvider.future);
+    if (profile == null) return;
+    final connection = ref.read(connectionNotifierProvider.notifier);
+    if (ref.read(connectionNotifierProvider).valueOrNull?.isRunning ?? false) {
+      await connection.reconnect(profile);
+    } else {
+      await connection.mayConnect();
     }
   }
 
