@@ -565,7 +565,11 @@ class HiddifyCoreService with InfraLogger {
     // or the elevated service's. Before either exists, asking the background client threw and the
     // stats stream ended without a line saying why, which left the home card at zero on Linux.
     try {
-      final client = core.isInitialized() ? core.bgClient : core.fgClient;
+      // The core that owns the engine is the only one that counts traffic. On desktop that is the
+      // engine's own process, which is not the client the app talks to for everything else.
+      final engine = core.statsClient;
+      final client = engine ?? (core.isInitialized() ? core.bgClient : core.fgClient);
+      loggy.debug("stats from the ${engine != null ? "engine" : "background"} client");
       return client.getSystemInfoStream(Empty()).cancelOnUnsubscribe;
     } catch (e) {
       loggy.error("error watching stats: $e");
