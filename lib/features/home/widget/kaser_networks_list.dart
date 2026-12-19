@@ -664,6 +664,11 @@ class KaserNetworksList extends HookConsumerWidget with InfraLogger {
     final testConfig = kaserTestConfig(configAsync.data?.raw ?? '');
     final probes = useValueListenable(kaserProbes);
     final serviceRunning = ref.watch(serviceRunningProvider);
+    // A throwaway test is a start on the same engine: it belongs to a connection that is down and
+    // not on its way up or down, never to the gap a restart opens. Asked in that gap it answers
+    // "service not ready", and the stop that closes it lands on the core being brought up.
+    final connection = ref.watch(connectionNotifierProvider).valueOrNull;
+    final coreIdle = !serviceRunning && (connection?.isDisconnected ?? false);
 
     // The list he sees is the worker's config list, so the panel's group map is asked for with it:
     // every reload of the list also brings the groups, and the tabs are drawn with the servers.
@@ -691,7 +696,7 @@ class KaserNetworksList extends HookConsumerWidget with InfraLogger {
       // offline, the core itself tests every config: the same engine that connects, so reality,
       // vision, ws and grpc are tested too. It answers nothing when it cannot, and the probe stands
       // in.
-      coreTest: !serviceRunning && testConfig != null
+      coreTest: coreIdle && testConfig != null
           ? () => ref.read(hiddifyCoreServiceProvider).urlTestWithoutService(testConfig, [
               for (final item in items) item.tag,
             ])
@@ -722,7 +727,6 @@ class KaserNetworksList extends HookConsumerWidget with InfraLogger {
     // A group arriving is not the same as a connection that can take a switch: after a restart the
     // group comes back while the core is still settling, and a select sent then lands on a dying
     // transport. Wait for a settled connection and a core that has answered once.
-    final connection = ref.watch(connectionNotifierProvider).valueOrNull;
     final settled = connection != null && connection.isRunning && !connection.isSwitching;
     final coreReady = ref.watch(hiddifyCoreServiceProvider).coreReady;
     useEffect(() {
