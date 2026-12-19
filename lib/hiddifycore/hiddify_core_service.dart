@@ -170,7 +170,9 @@ class HiddifyCoreService with InfraLogger {
   }
 
   TaskEither<ConnectionFailure, Unit> start(String path, String name, bool disableMemoryLimit) {
-    return TaskEither(() async {
+    // One transition at a time: a start runs to its end before a stop asked for while it ran, so a
+    // stop can never cancel a start the app itself just made.
+    return TaskEither(() => _duringTransition(() async {
       // The platform never confirmed the last stop: its core may still be closing, and a start over
       // it is the state where a select lands on a dying transport. One more bounded stop, then
       // refuse rather than race a core that is still there.
@@ -244,7 +246,7 @@ class HiddifyCoreService with InfraLogger {
       }
 
       return right(unit);
-    });
+    }));
   }
 
   /// Sends a start or restart and returns how it ended. The core answers at once and reports the
@@ -283,7 +285,15 @@ class HiddifyCoreService with InfraLogger {
         // a start queued earlier will report the outcome; its STARTING may have gone already
         starting = true;
       }
-      return await outcome.future;
+      // Bounded: a core that never reports must not hold the transition queue, and with it every
+      // stop and start that follows.
+      return await outcome.future.timeout(
+        const Duration(seconds: 45),
+        onTimeout: () {
+          loggy.warning("the core did not report the outcome of its start in 45s");
+          return const CoreStatus.stopped();
+        },
+      );
     } finally {
       await statuses.cancel();
       await stopped.cancel();
@@ -310,55 +320,59 @@ class HiddifyCoreService with InfraLogger {
   }
 
   TaskEither<String, Unit> stop() {
-    return TaskEither(() => _duringTransition(() async {
-      loggy.debug("stopping");
-      // a start still waiting gives up, whoever manages the core
+    return TaskEither(() {
+      // A stop is always allowed, however early: the counter that ends a start in flight is
+      // bumped before the stop waits its turn behind that start, so the start gives up instead
+      // of running on into a core that is going down.
       _stopRequests.add(_stopRequests.value + 1);
-      // Mobile (and macOS) publish status via managedStatus from the platform VPN
-      // service. Waiting on gRPC stop *before* the platform stop deadlocks: the
-      // EventChannel only emits Stopped after MethodChannel stop runs (#2395).
-      if (core.managesLifecycle || core.managedStatus != null) {
+      return _duringTransition(() async {
+        loggy.debug("stopping");
+        // Mobile (and macOS) publish status via managedStatus from the platform VPN
+        // service. Waiting on gRPC stop *before* the platform stop deadlocks: the
+        // EventChannel only emits Stopped after MethodChannel stop runs (#2395).
+        if (core.managesLifecycle || core.managedStatus != null) {
+          try {
+            var confirmed = true;
+            // Bound like _stopAndWait: a hung VPN channel must not leave Disconnecting forever.
+            await core.stop().timeout(
+              const Duration(seconds: 12),
+              onTimeout: () {
+                loggy.warning("managed core stop timed out after 12s");
+                confirmed = false;
+                return false;
+              },
+            );
+            // A stop the platform did not confirm leaves its core alive: remember it, so the next
+            // start closes it instead of starting over it.
+            _stopUnconfirmed = !confirmed;
+            statusController.add(currentState = const CoreStatus.stopped());
+            return right(unit);
+          } catch (error) {
+            _stopUnconfirmed = true;
+            statusController.add(currentState = const CoreStatus.stopped());
+            return left(error.toString());
+          }
+        }
+        var errMsg = "";
         try {
-          var confirmed = true;
-          // Bound like _stopAndWait: a hung VPN channel must not leave Disconnecting forever.
-          await core.stop().timeout(
-            const Duration(seconds: 12),
-            onTimeout: () {
-              loggy.warning("managed core stop timed out after 12s");
-              confirmed = false;
-              return false;
-            },
-          );
-          // A stop the platform did not confirm leaves its core alive: remember it, so the next
-          // start closes it instead of starting over it.
-          _stopUnconfirmed = !confirmed;
-          statusController.add(currentState = const CoreStatus.stopped());
-          return right(unit);
-        } catch (error) {
-          _stopUnconfirmed = true;
-          statusController.add(currentState = const CoreStatus.stopped());
-          return left(error.toString());
-        }
-      }
-      var errMsg = "";
-      try {
-        await _stopAndWait();
-      } on GrpcError catch (e) {
-        if (e.code == StatusCode.unknown && !(e.message?.contains("HTTP/2") ?? false)) {
-          errMsg = e.message ?? "failed to stop core: $e";
+          await _stopAndWait();
+        } on GrpcError catch (e) {
+          if (e.code == StatusCode.unknown && !(e.message?.contains("HTTP/2") ?? false)) {
+            errMsg = e.message ?? "failed to stop core: $e";
 
+            loggy.error("failed to stop bg core: $e");
+          }
+        } catch (e) {
           loggy.error("failed to stop bg core: $e");
+          // left("failed to stop core: $e");
         }
-      } catch (e) {
-        loggy.error("failed to stop bg core: $e");
-        // left("failed to stop core: $e");
-      }
-      if (!await core.stop()) {}
-      _stopUnconfirmed = false;
-      statusController.add(currentState = const CoreStatus.stopped());
-      if (errMsg.isNotEmpty) return left(errMsg);
-      return right(unit);
-    }));
+        if (!await core.stop()) {}
+        _stopUnconfirmed = false;
+        statusController.add(currentState = const CoreStatus.stopped());
+        if (errMsg.isNotEmpty) return left(errMsg);
+        return right(unit);
+      });
+    });
   }
 
   /// Sends a stop and waits for the core to report STOPPED; the core answers the call at once.
@@ -644,12 +658,22 @@ class HiddifyCoreService with InfraLogger {
   bool get coreUnavailable =>
       coreTransitioning || _stopUnconfirmed || currentState is CoreStopping || currentState is CoreStopped;
 
+  /// The transition in flight, or the one queued behind it. A start and a stop that cross on the
+  /// wire are what makes the core drop a start it had already begun ("start cancelled: stop
+  /// requested"), so they run one after the other, in the order they were asked for, never at once.
+  Future<void> _transitionQueue = Future<void>.value();
+
   Future<T> _duringTransition<T>(Future<T> Function() body) async {
+    final previous = _transitionQueue;
+    final done = Completer<void>();
+    _transitionQueue = done.future;
+    await previous;
     _transitions++;
     try {
       return await body();
     } finally {
       _transitions--;
+      done.complete();
     }
   }
 
@@ -708,6 +732,14 @@ class HiddifyCoreService with InfraLogger {
   /// could not be asked, or another instance already runs: the caller keeps its own numbers then.
   Future<Map<String, int>> urlTestWithoutService(String config, List<String> tags) async {
     if (tags.isEmpty) return const {};
+    // The throwaway instance is a start on the same engine. Asked while the app's own start, stop
+    // or restart is in flight, it answers "service not ready", and the stop that closes it lands on
+    // the core the app is bringing up. Never test over a transition, nor over a core that has not
+    // answered since its start.
+    if (coreTransitioning || _stopUnconfirmed || currentState is CoreStarting) {
+      loggy.info("not testing without a connection: the core is settling");
+      return const {};
+    }
     final client = core.fgClient;
     final delays = <String, int>{};
     StreamSubscription<OutboundGroupList>? stream;
@@ -742,7 +774,14 @@ class HiddifyCoreService with InfraLogger {
       return const {};
     } finally {
       await stream?.cancel();
-      if (started) {
+      // Only the instance this call started, and only while the app's own core is not the one up: a
+      // stop sent here after the app started a connection cancels that start.
+      final appRunning =
+          currentState is CoreStarting ||
+          currentState is CoreStarted ||
+          currentState is CoreWaiting ||
+          currentState is CoreNoAvailableProxies;
+      if (started && !appRunning) {
         try {
           await client.stop(Empty()).timeout(const Duration(seconds: 5));
         } catch (e) {
