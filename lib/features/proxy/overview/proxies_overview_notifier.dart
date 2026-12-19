@@ -10,6 +10,7 @@ import 'package:hiddify/core/preferences/general_preferences.dart';
 import 'package:hiddify/core/preferences/preferences_provider.dart';
 import 'package:hiddify/core/utils/preferences_utils.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
+import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/features/proxy/data/proxy_data_providers.dart';
 import 'package:hiddify/features/proxy/widget/upload_speed.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
@@ -275,6 +276,22 @@ class ProxiesOverviewNotifier extends _$ProxiesOverviewNotifier with AppLogger {
   /// the group updates used to put two selections on the same group at once.
   String? _switching;
 
+  /// The server a failed switch already restarted the connection for: the restart is tried once,
+  /// so a core that cannot switch does not loop him through restarts.
+  String? _restartedFor;
+
+  /// Brings the connection back with the pick he just made; the next connection applies it.
+  Future<void> _restartWithPick() async {
+    final profile = await ref.read(activeProfileProvider.future);
+    if (profile == null) return;
+    final connection = ref.read(connectionNotifierProvider.notifier);
+    if (ref.read(connectionNotifierProvider).valueOrNull?.isRunning ?? false) {
+      await connection.reconnect(profile);
+    } else {
+      await connection.mayConnect();
+    }
+  }
+
   Future<void> changeProxy(String groupTag, String outboundTag) async {
     loggy.debug("changing proxy, group: [$groupTag] - outbound: [$outboundTag]");
     if (!state.hasValue) return;
@@ -317,11 +334,22 @@ class ProxiesOverviewNotifier extends _$ProxiesOverviewNotifier with AppLogger {
       // that landed. Ask the group what it selected instead of telling him it failed.
       final selected = answered || await _waitForSelection(outboundTag);
       if (!selected) {
+        // A select that did not answer means the core could not take the switch, not that the
+        // server is bad: keep the pick and bring the connection back with it, once per server. A
+        // second failure for the same server is a real failure, and then he hears about it.
+        await _rememberPick(outboundTag);
+        if (_restartedFor != outboundTag) {
+          _restartedFor = outboundTag;
+          loggy.info("the switch did not answer; restarting the connection with [$outboundTag]");
+          await _restartWithPick();
+          return;
+        }
         // thrown from a tap, the error reached no one and the tap seemed ignored
         final t = ref.read(translationsProvider).requireValue;
         ref.read(inAppNotificationControllerProvider).showErrorToast(t.pages.proxies.switchFailed);
         return;
       }
+      _restartedFor = null;
       await _rememberPick(outboundTag);
       final row = outbounds.items.indexWhere((e) => e.tag == outboundTag);
       if (row != -1) _pinned = (tag: outboundTag, index: row);
