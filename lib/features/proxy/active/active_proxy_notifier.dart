@@ -22,6 +22,7 @@ import 'package:hiddify/features/proxy/overview/proxies_overview_notifier.dart';
 import 'package:hiddify/features/proxy/widget/upload_speed.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/hiddifycore/generated/v2/hcore/hcore.pb.dart' hide IpInfo;
+import 'package:hiddify/hiddifycore/hiddify_core_service_provider.dart';
 import 'package:hiddify/hiddifycore/init_signal.dart';
 import 'package:hiddify/singbox/model/singbox_config_enum.dart';
 
@@ -249,7 +250,7 @@ class ActiveProxyNotifier extends _$ActiveProxyNotifier with AppLogger {
     if (health != null && health.pick == HealthState.failed) {
       loggy.info("the pick is not answering; restarting with [$target] instead of selecting on it");
       await _rememberFastest(target);
-      await _restartWithPick();
+      await _restartWithPick(selectIn: mainGroup, selectTag: target);
       return;
     }
     final result = await ref.read(proxyRepositoryProvider).selectProxy(mainGroup, target).run();
@@ -262,7 +263,7 @@ class ActiveProxyNotifier extends _$ActiveProxyNotifier with AppLogger {
     // bad. Same outcome as above instead of an error and leaving him on the dead one.
     loggy.warning("error switching to fastest: ${result.fold((err) => err, (_) => '')}");
     await _rememberFastest(target);
-    await _restartWithPick();
+    await _restartWithPick(selectIn: mainGroup, selectTag: target);
   }
 
   /// The fastest is his newest pick: a reconnect must not bring the old server back.
@@ -271,8 +272,10 @@ class ActiveProxyNotifier extends _$ActiveProxyNotifier with AppLogger {
   }
 
   /// Brings the connection back with the pick he just made: the next connection applies it, which
-  /// is the same road a switch away from a dead config takes.
-  Future<void> _restartWithPick() async {
+  /// is the same road a switch away from a dead config takes. With [selectTag], the pick is then
+  /// handed to the restarted core, once that core answers: a select sent before it does comes back
+  /// "service not ready" and leaves him with nothing at all.
+  Future<void> _restartWithPick({String? selectIn, String? selectTag}) async {
     final profile = await ref.read(activeProfileProvider.future);
     if (profile == null) return;
     final connection = ref.read(connectionNotifierProvider.notifier);
@@ -281,6 +284,57 @@ class ActiveProxyNotifier extends _$ActiveProxyNotifier with AppLogger {
     } else {
       await connection.mayConnect();
     }
+    if (selectTag == null || selectIn == null) return;
+    await _selectWhenReady(selectIn, selectTag);
+  }
+
+  /// Waits for the restarted core to answer, then hands it [tag] in [groupTag]. Bounded, and a pick
+  /// the core never took ends in a plain message rather than silence.
+  Future<void> _selectWhenReady(String groupTag, String tag) async {
+    final core = ref.read(hiddifyCoreServiceProvider);
+    final deadline = DateTime.now().add(const Duration(seconds: 30));
+    var ready = false;
+    while (DateTime.now().isBefore(deadline)) {
+      final status = ref.read(connectionNotifierProvider).valueOrNull;
+      // The group list arriving is the core answering: a select sent before it lands is the one
+      // that comes back "service not ready".
+      final answered = core.coreReady || ref.read(mainOutboundsNotifierProvider).valueOrNull != null;
+      if (status != null && status.isRunning && !status.isSwitching && answered) {
+        ready = true;
+        break;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+    }
+    if (!ready) {
+      loggy.warning("the restarted core never answered; [$tag] was not selected");
+      _tellSwitchFailed();
+      return;
+    }
+    final answered = await ref
+        .read(proxyRepositoryProvider)
+        .selectProxy(groupTag, tag)
+        .map((_) => true)
+        .getOrElse((err) {
+          loggy.warning("error selecting [$tag] after the restart", err);
+          return false;
+        })
+        .run();
+    if (answered) return;
+    // A call that did not answer is not a switch that failed: ask the group what it selected.
+    final until = DateTime.now().add(const Duration(seconds: 3));
+    while (DateTime.now().isBefore(until)) {
+      final list = ref.read(mainOutboundsNotifierProvider).valueOrNull;
+      final group = list?.items.where((g) => g.tag == groupTag).firstOrNull;
+      if (group?.selected == tag) return;
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    loggy.warning("the core did not take [$tag] after the restart");
+    _tellSwitchFailed();
+  }
+
+  void _tellSwitchFailed() {
+    final t = ref.read(translationsProvider).requireValue;
+    ref.read(inAppNotificationControllerProvider).showErrorToast(t.pages.proxies.switchFailed);
   }
 
   /// The answering config with the lowest ping in the same group as the picked one; null when the pick
