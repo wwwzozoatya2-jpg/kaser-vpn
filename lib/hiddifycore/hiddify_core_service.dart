@@ -171,6 +171,22 @@ class HiddifyCoreService with InfraLogger {
 
   TaskEither<ConnectionFailure, Unit> start(String path, String name, bool disableMemoryLimit) {
     return TaskEither(() async {
+      // The platform never confirmed the last stop: its core may still be closing, and a start over
+      // it is the state where a select lands on a dying transport. One more bounded stop, then
+      // refuse rather than race a core that is still there.
+      if (_stopUnconfirmed) {
+        final closed = await core.stop().timeout(
+          const Duration(seconds: 6),
+          onTimeout: () {
+            loggy.warning("the previous core is still closing after 6s more");
+            return false;
+          },
+        );
+        if (!closed) return left(const ConnectionFailure.unexpected("the previous core is still closing"));
+        _stopUnconfirmed = false;
+        loggy.info("the previous core closed; starting");
+      }
+      _answeredSinceStart = false;
       final stops = _stopRequests.value;
       // the last connection's list, or a new one would first show its proxies and flags
       latest = OutboundGroupList();
@@ -303,17 +319,23 @@ class HiddifyCoreService with InfraLogger {
       // EventChannel only emits Stopped after MethodChannel stop runs (#2395).
       if (core.managesLifecycle || core.managedStatus != null) {
         try {
+          var confirmed = true;
           // Bound like _stopAndWait: a hung VPN channel must not leave Disconnecting forever.
           await core.stop().timeout(
             const Duration(seconds: 12),
             onTimeout: () {
               loggy.warning("managed core stop timed out after 12s");
+              confirmed = false;
               return false;
             },
           );
+          // A stop the platform did not confirm leaves its core alive: remember it, so the next
+          // start closes it instead of starting over it.
+          _stopUnconfirmed = !confirmed;
           statusController.add(currentState = const CoreStatus.stopped());
           return right(unit);
         } catch (error) {
+          _stopUnconfirmed = true;
           statusController.add(currentState = const CoreStatus.stopped());
           return left(error.toString());
         }
@@ -332,6 +354,7 @@ class HiddifyCoreService with InfraLogger {
         // left("failed to stop core: $e");
       }
       if (!await core.stop()) {}
+      _stopUnconfirmed = false;
       statusController.add(currentState = const CoreStatus.stopped());
       if (errMsg.isNotEmpty) return left(errMsg);
       return right(unit);
@@ -374,6 +397,7 @@ class HiddifyCoreService with InfraLogger {
       if (managed == true) {
         // as after a restart, but the connection stays up: the listeners on the engine follow the
         // reloaded config (its outbounds, its status)
+        _answeredSinceStart = false;
         await startListeningLogs('bg', core.bgClient);
         ref.read(coreRestartSignalProvider.notifier).restart();
         return right(unit);
@@ -396,6 +420,8 @@ class HiddifyCoreService with InfraLogger {
   TaskEither<String, Unit> restart(String path, String name, bool disableMemoryLimit) {
     return TaskEither(() => _duringTransition(() async {
       loggy.debug("restarting");
+      // a restarted core is not ready until it answers once
+      _answeredSinceStart = false;
       if (core.managesLifecycle) {
         try {
           // a connection in the VPN service restarts there, without being torn down and installed
@@ -476,7 +502,10 @@ class HiddifyCoreService with InfraLogger {
         yield* core.bgClient
             .outboundsInfo(Empty())
             .cancelOnUnsubscribe
-            .map((event) => event.items.isEmpty ? null : event.items.first);
+            .map((event) {
+              _answeredSinceStart = true;
+              return event.items.isEmpty ? null : event.items.first;
+            });
         return;
       } catch (e) {
         if (!isCoreGoneError(e) || attempt >= _maxChannelRearms) {
@@ -508,7 +537,10 @@ class HiddifyCoreService with InfraLogger {
         yield* core.bgClient
             .mainOutboundsInfo(Empty())
             .cancelOnUnsubscribe
-            .map((event) => latest = event)
+            .map((event) {
+              _answeredSinceStart = true;
+              return latest = event;
+            })
             .startWith(latest);
         return;
       } catch (e) {
@@ -529,8 +561,12 @@ class HiddifyCoreService with InfraLogger {
 
   Stream<SystemInfo> watchStats() {
     loggy.debug("watching stats");
+    // On desktop the engine runs in the foreground core, and the background client is the same one
+    // or the elevated service's. Before either exists, asking the background client threw and the
+    // stats stream ended without a line saying why, which left the home card at zero on Linux.
     try {
-      return core.bgClient.getSystemInfoStream(Empty()).cancelOnUnsubscribe;
+      final client = core.isInitialized() ? core.bgClient : core.fgClient;
+      return client.getSystemInfoStream(Empty()).cancelOnUnsubscribe;
     } catch (e) {
       loggy.error("error watching stats: $e");
       rethrow;
@@ -566,7 +602,9 @@ class HiddifyCoreService with InfraLogger {
     // call is not spent on a transport that is already gone.
     if (_channelDead) await _rebuildChannel();
     try {
-      return await call();
+      final answer = await call();
+      _answeredSinceStart = true;
+      return answer;
     } catch (error) {
       if (!isCoreGoneError(error)) rethrow;
       _channelDead = true;
@@ -583,9 +621,24 @@ class HiddifyCoreService with InfraLogger {
 
   bool get coreTransitioning => _transitions > 0;
 
+  /// Whether the core has answered once since the last start, restart or hot reload. A core that
+  /// has just been restarted says "started" before its channel is usable, and a call sent in that
+  /// gap is the call that fails or hangs.
+  bool _answeredSinceStart = false;
+
+  bool get coreReady => _answeredSinceStart;
+
+  /// A stop the platform never confirmed: the app shows the connection as down while the service's
+  /// core may still be closing. Starting a new connection over it is the state where a select
+  /// landed on a dying transport.
+  bool _stopUnconfirmed = false;
+
+  bool get stopUnconfirmed => _stopUnconfirmed;
+
   /// The core cannot take a switch or a test right now: it is stopping, stopped, or in the middle
   /// of a stop, a start or a restart.
-  bool get coreUnavailable => coreTransitioning || currentState is CoreStopping || currentState is CoreStopped;
+  bool get coreUnavailable =>
+      coreTransitioning || _stopUnconfirmed || currentState is CoreStopping || currentState is CoreStopped;
 
   Future<T> _duringTransition<T>(Future<T> Function() body) async {
     _transitions++;
