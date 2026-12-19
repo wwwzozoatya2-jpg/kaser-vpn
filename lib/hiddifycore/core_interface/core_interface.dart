@@ -156,6 +156,12 @@ class CoreInterface {
     return true;
   }
 
+  /// The client of the core that owns the engine, when that is not [bgClient]. Desktop runs the
+  /// engine in a process of its own, and only that core counts the traffic the app shows: asking
+  /// the foreground core for stats answered zeros, which is why the Linux and Windows cards sat at
+  /// zero while the Android one worked.
+  CoreClient? get statsClient => null;
+
   /// Rebuilds the clients after the channel under them died, on the same ports and with the same
   /// credentials. The channel is the part a dropped connection leaves unusable, and only the
   /// platform that owns it can replace it: a dead HTTP/2 transport fails every call on it until
