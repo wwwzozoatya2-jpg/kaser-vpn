@@ -56,6 +56,19 @@ String kaserGroupNameKey(String value) {
   return buffer.toString().replaceAll(RegExp(r'\s+'), ' ').trim().toLowerCase();
 }
 
+/// The words of a name, for matching when the panel wrote it differently: punctuation dropped and
+/// the status word the panel appends ignored, so "kaser. 500 ميجا updated" and
+/// "kaser 500 ميجا اتصالات" share {kaser, 500, ميجا}. The number stays, which is what keeps two
+/// configs of the same service apart.
+Set<String> kaserGroupTokens(String value) {
+  const status = {'updated', 'update', 'new', 'جديد', 'محدث', 'محدثة', 'تم'};
+  final cleaned = kaserGroupNameKey(value).replaceAll(RegExp(r'[.\-_/\\|،,()\[\]]'), ' ');
+  return {
+    for (final token in cleaned.split(RegExp(r'\s+')))
+      if (token.isNotEmpty && !status.contains(token)) token,
+  };
+}
+
 /// The panel's group for a config, by its displayed name or its tag; null when the panel
 /// gave it none the app can be sure of.
 ///
@@ -81,6 +94,28 @@ String? kaserPanelGroupOf(String tag, String? display) {
   if (exact.length == 1) return exact.first;
   if (exact.length > 1) {
     _loggy.warning('two panel groups match "$name": $exact');
+    return null;
+  }
+
+  // The panel and the app name the same config differently: a dot after the service, a status
+  // word the panel appends, a word the app carries and the panel drops. Compare the words
+  // themselves, the shorter name's all present in the longer one.
+  final wantedWords = kaserGroupTokens(name);
+  final tagWords = kaserGroupTokens(tag);
+  final byWords = <String>{};
+  for (final entry in panel.entries) {
+    final key = kaserGroupTokens(entry.key);
+    if (key.length < 2) continue;
+    for (final other in [wantedWords, tagWords]) {
+      if (other.length < 2) continue;
+      final (small, big) = key.length <= other.length ? (key, other) : (other, key);
+      if (small.length < 2) continue;
+      if (small.every(big.contains)) byWords.add(entry.value);
+    }
+  }
+  if (byWords.length == 1) return byWords.first;
+  if (byWords.length > 1) {
+    _loggy.warning('no single panel group for "$name" by its words: $byWords');
     return null;
   }
 
