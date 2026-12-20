@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:fixnum/fixnum.dart';
 import 'package:flutter/foundation.dart';
@@ -10,6 +11,7 @@ import 'package:hiddify/core/logger/core_logger.dart';
 import 'package:hiddify/core/notification/in_app_notification_controller.dart';
 import 'package:hiddify/features/connection/model/connection_failure.dart';
 import 'package:hiddify/features/log/model/log_level.dart' as config_log_level;
+import 'package:hiddify/features/profile/data/ssh_tls.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/hiddifycore/core_interface/core_interface_wrapper_stub.dart'
     if (dart.library.io) 'package:hiddify/hiddifycore/core_interface/core_interface_wrapper.dart';
@@ -169,10 +171,30 @@ class HiddifyCoreService with InfraLogger {
     });
   }
 
+  /// The config the core is handed: his own file, unless it holds an SSH outbound that has to run
+  /// inside TLS and does not say so. Then a copy beside it carries the TLS block, and the core is
+  /// started from the copy; his own file is never rewritten.
+  String _configForCore(String path) {
+    try {
+      final file = File(path);
+      if (!file.existsSync()) return path;
+      final patched = kaserSshTlsConfig(file.readAsStringSync());
+      if (patched == null) return path;
+      final copy = File('$path.kaser-ssh.json');
+      copy.writeAsStringSync(patched);
+      loggy.info("this config holds an SSH server that answers TLS; the core gets a copy that says so");
+      return copy.path;
+    } catch (e) {
+      loggy.warning("could not read the config to check for an SSH server on TLS: $e");
+      return path;
+    }
+  }
+
   TaskEither<ConnectionFailure, Unit> start(String path, String name, bool disableMemoryLimit) {
     // One transition at a time: a start runs to its end before a stop asked for while it ran, so a
     // stop can never cancel a start the app itself just made.
     return TaskEither(() => _duringTransition(() async {
+      path = _configForCore(path);
       // The platform never confirmed the last stop: its core may still be closing, and a start over
       // it is the state where a select lands on a dying transport. One more bounded stop, then
       // refuse rather than race a core that is still there.
@@ -356,6 +378,9 @@ class HiddifyCoreService with InfraLogger {
         var errMsg = "";
         try {
           await _stopAndWait();
+          // The core took the stop: say so now, before the platform's own stop, so the button
+          // leaves "connected" the moment the tunnel is on its way down.
+          statusController.add(currentState = const CoreStatus.stopped());
         } on GrpcError catch (e) {
           if (e.code == StatusCode.unknown && !(e.message?.contains("HTTP/2") ?? false)) {
             errMsg = e.message ?? "failed to stop core: $e";
@@ -382,18 +407,21 @@ class HiddifyCoreService with InfraLogger {
     final res = await core.bgClient
         .stop(Empty())
         .timeout(
-          const Duration(seconds: 8),
+          const Duration(seconds: 4),
           onTimeout: () {
-            loggy.warning("gRPC stop timed out after 8s");
+            loggy.warning("gRPC stop timed out after 4s");
             return CoreInfoResponse(messageType: MessageType.EMPTY, coreState: CoreStates.STOPPED);
           },
         );
     // ALREADY_STOPPED while a stop is still running: its STOPPED is yet to come
     if (res.messageType == MessageType.ALREADY_STOPPED && res.coreState == CoreStates.STOPPED) return;
+    // The call answering is the core closing the tunnel; its STOPPED is only the announcement. Wait
+    // for it briefly, then go on: the platform stop that follows is what ends the tunnel everywhere,
+    // and a core that is wedged must not hold the screen for fifteen seconds while it is still up.
     await stopped.timeout(
-      const Duration(seconds: 15),
+      const Duration(seconds: 2),
       onTimeout: () {
-        loggy.warning("core did not report stopped in time");
+        loggy.info("the core did not report stopped in 2s; carrying on with the stop");
         return const CoreStopped();
       },
     );
@@ -405,6 +433,7 @@ class HiddifyCoreService with InfraLogger {
   TaskEither<String, Unit> reload(String path, String name, bool disableMemoryLimit) {
     return TaskEither(() async {
       loggy.debug("hot reloading");
+      path = _configForCore(path);
       // a connection in the VPN service or a Network Extension reloads there: their control port
       // refuses the core's own hot reload
       final managed = await core.reloadManaged(path, name, disableMemoryLimit);
@@ -434,6 +463,7 @@ class HiddifyCoreService with InfraLogger {
   TaskEither<String, Unit> restart(String path, String name, bool disableMemoryLimit) {
     return TaskEither(() => _duringTransition(() async {
       loggy.debug("restarting");
+      path = _configForCore(path);
       // a restarted core is not ready until it answers once
       _answeredSinceStart = false;
       if (core.managesLifecycle) {
@@ -732,14 +762,18 @@ class HiddifyCoreService with InfraLogger {
   /// could not be asked, or another instance already runs: the caller keeps its own numbers then.
   Future<Map<String, int>> urlTestWithoutService(String config, List<String> tags) async {
     if (tags.isEmpty) return const {};
-    // The throwaway instance is a start on the same engine. Asked while the app's own start, stop
-    // or restart is in flight, it answers "service not ready", and the stop that closes it lands on
-    // the core the app is bringing up. Never test over a transition, nor over a core that has not
-    // answered since its start.
+    // The throwaway instance is a start on the same engine, so it is a transition of its own: it
+    // waits for a start, stop or restart in flight, and the app's next start waits for it. Asked in
+    // the gap a restart opens it answers "service not ready", and the stop that closes it lands on
+    // the core the app is bringing up.
     if (coreTransitioning || _stopUnconfirmed || currentState is CoreStarting) {
       loggy.info("not testing without a connection: the core is settling");
       return const {};
     }
+    return _duringTransition(() => _urlTestOnAThrowawayInstance(config, tags));
+  }
+
+  Future<Map<String, int>> _urlTestOnAThrowawayInstance(String config, List<String> tags) async {
     final client = core.fgClient;
     final delays = <String, int>{};
     StreamSubscription<OutboundGroupList>? stream;
