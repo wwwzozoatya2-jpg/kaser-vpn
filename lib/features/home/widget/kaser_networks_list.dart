@@ -664,11 +664,7 @@ class KaserNetworksList extends HookConsumerWidget with InfraLogger {
     final testConfig = kaserTestConfig(configAsync.data?.raw ?? '');
     final probes = useValueListenable(kaserProbes);
     final serviceRunning = ref.watch(serviceRunningProvider);
-    // A throwaway test is a start on the same engine: it belongs to a connection that is down and
-    // not on its way up or down, never to the gap a restart opens. Asked in that gap it answers
-    // "service not ready", and the stop that closes it lands on the core being brought up.
     final connection = ref.watch(connectionNotifierProvider).valueOrNull;
-    final coreIdle = !serviceRunning && (connection?.isDisconnected ?? false);
 
     // The list he sees is the worker's config list, so the panel's group map is asked for with it:
     // every reload of the list also brings the groups, and the tabs are drawn with the servers.
@@ -696,10 +692,19 @@ class KaserNetworksList extends HookConsumerWidget with InfraLogger {
       // offline, the core itself tests every config: the same engine that connects, so reality,
       // vision, ws and grpc are tested too. It answers nothing when it cannot, and the probe stands
       // in.
-      coreTest: coreIdle && testConfig != null
-          ? () => ref.read(hiddifyCoreServiceProvider).urlTestWithoutService(testConfig, [
-              for (final item in items) item.tag,
-            ])
+      // A throwaway test is a start on the same engine, so it belongs to a connection that is down
+      // and not on its way up or down. The state is read when the test runs, not when the list was
+      // built: a timer or a resume can fire long after the connection came up, and a test started
+      // then is a start on the engine the app is already using.
+      coreTest: testConfig != null
+          ? () {
+              final status = ref.read(connectionNotifierProvider).valueOrNull;
+              final core = ref.read(hiddifyCoreServiceProvider);
+              if (core.coreTransitioning || !(status?.isDisconnected ?? false)) {
+                return Future.value(const <String, int>{});
+              }
+              return core.urlTestWithoutService(testConfig, [for (final item in items) item.tag]);
+            }
           : null,
     );
 
