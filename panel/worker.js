@@ -376,82 +376,384 @@ const ADMIN_HTML = `<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kaser VPN — لوحة التحكم</title>
 <style>
-  :root { --green:#1ED760; --bg:#0D1117; --card:#161B22; --line:#2A3139; --txt:#E8EAED; --dim:#9AA4B0; --red:#FF5C5C; }
+  :root {
+    --green:#1ED760; --green-dim:rgba(30,215,96,.14); --green-ink:#052e12;
+    --bg:#0B0F14; --card:#131922; --card2:#18202B; --input:#0D1219;
+    --line:#25303D; --line2:#324152;
+    --txt:#E8EAED; --dim:#94A3B8; --muted:#64748B;
+    --red:#FF5C5C; --red-dim:rgba(255,92,92,.14);
+    --amber:#F0C94A; --amber-dim:rgba(240,201,74,.14);
+    --cyan:#38BDF8; --cyan-dim:rgba(56,189,248,.14);
+    --purple:#C084FC; --purple-dim:rgba(192,132,252,.14);
+    --radius:14px;
+  }
   * { box-sizing: border-box; }
-  body { margin:0; background:var(--bg); color:var(--txt); font-family:'Segoe UI',Tahoma,sans-serif; }
-  .wrap { max-width:640px; margin:0 auto; padding:20px 14px 60px; }
-  h1 { color:var(--green); font-size:22px; margin:14px 0 4px; }
-  h2 { font-size:17px; margin:26px 0 10px; color:var(--green); }
-  .sub { color:var(--dim); font-size:13px; margin-bottom:16px; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px; margin-bottom:12px; }
-  textarea, input[type=text], input[type=password] {
-    width:100%; background:#0D1117; color:var(--txt); border:1px solid var(--line);
-    border-radius:10px; padding:10px; font-size:14px; font-family:inherit;
+  html, body { margin:0; padding:0; max-width:100%; overflow-x:hidden; background:var(--bg); color:var(--txt); font-family:'Segoe UI',Tahoma,system-ui,-apple-system,sans-serif; -webkit-font-smoothing:antialiased; }
+  .wrap { max-width:960px; width:100%; margin:0 auto; padding:16px 14px 104px; overflow-x:hidden; }
+  .topbar { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:14px; flex-wrap:wrap; }
+  .brand { min-width:0; }
+  .brand h1 { color:var(--green); font-size:22px; margin:0; line-height:1.25; }
+  .brand .sub { color:var(--dim); font-size:13px; margin:2px 0 0; }
+  .top-actions { display:flex; gap:8px; align-items:center; }
+  .sub { color:var(--dim); font-size:13px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:var(--radius); padding:14px; margin-bottom:12px; max-width:100%; overflow:hidden; }
+  .section-title { font-size:15px; font-weight:700; color:var(--txt); margin:0 0 4px; }
+  .section-sub { font-size:12px; color:var(--dim); margin:0 0 12px; }
+
+  textarea, input[type=text], input[type=password], input[type=search] {
+    width:100%; min-width:0; background:var(--input); color:var(--txt); border:1px solid var(--line);
+    border-radius:10px; padding:9px 11px; font-size:14px; font-family:inherit; outline:none;
+    transition: border-color .15s ease, box-shadow .15s ease;
   }
-  textarea { min-height:110px; direction:ltr; text-align:left; font-family:monospace; font-size:12px; }
+  textarea:focus, input[type=text]:focus, input[type=password]:focus, input[type=search]:focus {
+    border-color:var(--green); box-shadow:0 0 0 2px rgba(30,215,96,.15);
+  }
+  textarea { min-height:92px; direction:ltr; text-align:left; font-family:ui-monospace,SFMono-Regular,Consolas,monospace; font-size:12px; resize:vertical; line-height:1.5; }
+  textarea.tall { min-height:200px; }
+
   button {
-    background:var(--green); color:#052e12; border:0; border-radius:10px;
-    padding:10px 18px; font-size:14px; font-weight:700; cursor:pointer; font-family:inherit;
+    background:var(--green); color:var(--green-ink); border:1px solid transparent; border-radius:10px;
+    padding:9px 16px; font-size:13px; font-weight:700; cursor:pointer; font-family:inherit;
+    display:inline-flex; align-items:center; justify-content:center; gap:6px; white-space:nowrap;
+    transition: opacity .15s ease, background .15s ease, border-color .15s ease;
   }
-  button.ghost { background:transparent; color:var(--green); border:1px solid var(--green); }
-  button.danger { background:transparent; color:var(--red); border:1px solid var(--red); }
-  button:disabled { opacity:.5; }
-  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
-  .dev { border:1px solid var(--line); border-radius:12px; padding:12px; margin-bottom:10px; }
-  .dev .id { direction:ltr; text-align:left; font-family:monospace; font-size:11px; color:var(--dim); word-break:break-all; }
-  .badge { font-size:11px; border-radius:20px; padding:2px 10px; }
-  .b-wait { background:#3a2f0b; color:#f0c94a; }
-  .b-on { background:#0f3d20; color:var(--green); }
-  .b-off { background:#3d1414; color:var(--red); }
+  button:hover:not(:disabled) { opacity:.92; }
+  button:disabled { opacity:.38; cursor:not-allowed; }
+  button.ghost { background:transparent; color:var(--green); border-color:var(--green); }
+  button.subtle { background:var(--card2); color:var(--txt); border-color:var(--line); }
+  button.subtle:hover:not(:disabled) { border-color:var(--line2); }
+  button.danger { background:transparent; color:var(--red); border-color:var(--red); }
+  button.danger:hover:not(:disabled) { background:var(--red-dim); }
+  button.sm { padding:6px 10px; font-size:12px; border-radius:8px; }
+  button.icon-btn { padding:6px 8px; font-size:12px; border-radius:8px; min-width:32px; background:var(--card2); color:var(--txt); border:1px solid var(--line); }
+  button.icon-btn:hover:not(:disabled) { border-color:var(--line2); background:#202b38; }
+  button.icon-btn.danger-icon { color:var(--red); border-color:rgba(255,92,92,.35); background:transparent; }
+  button.icon-btn.danger-icon:hover:not(:disabled) { background:var(--red-dim); border-color:var(--red); }
+
+  /* Tabs */
+  .tabs { display:flex; gap:8px; margin-bottom:14px; background:var(--card); border:1px solid var(--line); padding:6px; border-radius:14px; }
+  .tab {
+    flex:1; min-width:0; background:transparent; color:var(--dim); border:1px solid transparent;
+    border-radius:10px; padding:10px 12px; font-size:14px; font-weight:700;
+  }
+  .tab:hover { color:var(--txt); background:rgba(255,255,255,.03); opacity:1; }
+  .tab.active { background:var(--green-dim); color:var(--green); border-color:rgba(30,215,96,.35); }
+  .tab-badge { font-size:11px; padding:2px 7px; border-radius:999px; background:var(--card2); color:var(--txt); border:1px solid var(--line); font-weight:700; }
+  .tab.active .tab-badge { background:rgba(30,215,96,.2); color:var(--green); border-color:rgba(30,215,96,.35); }
+  .tab-badge.pending { background:var(--amber-dim); color:var(--amber); border-color:rgba(240,201,74,.4); }
+
+  /* Toolbars & Chips */
+  .toolbar { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:12px; }
+  .search-box { flex:1 1 220px; min-width:0; }
+  .chips { display:flex; gap:6px; flex-wrap:wrap; align-items:center; max-width:100%; }
+  .chip {
+    background:var(--card2); color:var(--dim); border:1px solid var(--line);
+    border-radius:999px; padding:5px 11px; font-size:12px; font-weight:600; cursor:pointer;
+    display:inline-flex; align-items:center; gap:5px; max-width:100%;
+  }
+  .chip:hover { color:var(--txt); border-color:var(--line2); opacity:1; }
+  .chip.active { background:var(--green-dim); color:var(--green); border-color:rgba(30,215,96,.45); }
+  .chip.warn.active { background:var(--amber-dim); color:var(--amber); border-color:rgba(240,201,74,.5); }
+  .chip .cnt { font-size:11px; opacity:.85; }
+  .chip-label { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; min-width:0; }
+  .bidi-ltr { direction:ltr; unicode-bidi:isolate; display:inline-block; }
+
+  /* Devices */
+  .dev-grid { display:grid; grid-template-columns:1fr; gap:10px; }
+  @media (min-width: 760px) { .dev-grid { grid-template-columns:1fr 1fr; } }
+  .dev { background:var(--card); border:1px solid var(--line); border-radius:var(--radius); padding:14px; min-width:0; overflow:hidden; display:flex; flex-direction:column; gap:8px; }
+  .dev.is-online { border-color:rgba(30,215,96,.38); }
+  .dev-head { display:flex; align-items:center; justify-content:space-between; gap:8px; min-width:0; }
+  .dev-name { font-weight:700; font-size:15px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .dev .id { direction:ltr; text-align:left; font-family:ui-monospace,SFMono-Regular,Consolas,monospace; font-size:11px; color:var(--dim); word-break:break-all; background:var(--input); border:1px solid var(--line); border-radius:8px; padding:6px 8px; }
+  .dev-meta { font-size:12px; color:var(--dim); display:flex; flex-direction:column; gap:4px; min-width:0; }
+  .dev-meta-line { display:flex; align-items:center; gap:6px; flex-wrap:wrap; min-width:0; }
+  .dev-cfg { color:var(--txt); min-width:0; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .usage-line { color:var(--cyan); font-size:12px; font-weight:600; }
+  .badge { font-size:11px; font-weight:700; border-radius:999px; padding:2px 9px; white-space:nowrap; flex-shrink:0; }
+  .b-wait { background:var(--amber-dim); color:var(--amber); border:1px solid rgba(240,201,74,.35); }
+  .b-on { background:var(--green-dim); color:var(--green); border:1px solid rgba(30,215,96,.35); }
+  .b-off { background:var(--red-dim); color:var(--red); border:1px solid rgba(255,92,92,.35); }
+
+  /* Configs Quick Add */
+  .add-grid { display:grid; grid-template-columns:1fr; gap:10px; }
+  @media (min-width: 720px) { .add-grid { grid-template-columns: minmax(0, 1fr) 230px; align-items:start; } }
+  .add-side { display:flex; flex-direction:column; gap:8px; min-width:0; }
+
+  /* Config Cards */
+  .cfg-list { display:flex; flex-direction:column; gap:8px; }
+  .cfg-row {
+    background:var(--card); border:1px solid var(--line); border-radius:12px;
+    padding:10px 12px; display:grid; grid-template-columns: minmax(0, 1fr) 170px auto;
+    gap:10px; align-items:center; min-width:0; max-width:100%; overflow:hidden;
+  }
+  .cfg-row:hover { border-color:var(--line2); }
+  .cfg-main { display:flex; align-items:center; gap:9px; min-width:0; overflow:hidden; }
+  .cfg-title-wrap { min-width:0; flex:1; overflow:hidden; }
+  .cfg-title { font-size:14px; font-weight:600; color:var(--txt); min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .cfg-sub { font-size:11px; color:var(--muted); direction:ltr; text-align:right; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin-top:2px; }
+  .proto {
+    font-size:10px; font-weight:800; letter-spacing:.4px; padding:3px 7px; border-radius:7px;
+    flex-shrink:0; text-transform:uppercase; font-family:ui-monospace,SFMono-Regular,Consolas,monospace;
+    border:1px solid transparent;
+  }
+  .p-vless { background:var(--cyan-dim); color:var(--cyan); border-color:rgba(56,189,248,.35); }
+  .p-vmess { background:var(--purple-dim); color:var(--purple); border-color:rgba(192,132,252,.35); }
+  .p-trojan { background:var(--amber-dim); color:var(--amber); border-color:rgba(240,201,74,.35); }
+  .p-ss, .p-ssr { background:var(--green-dim); color:var(--green); border-color:rgba(30,215,96,.35); }
+  .p-ssh { background:var(--red-dim); color:var(--red); border-color:rgba(255,92,92,.35); }
+  .p-other { background:var(--card2); color:var(--dim); border-color:var(--line2); }
+  .cfg-group { min-width:0; }
+  .cfg-group input { padding:7px 9px; font-size:13px; border-radius:8px; }
+  .cfg-actions { display:flex; gap:5px; align-items:center; flex-wrap:nowrap; flex-shrink:0; }
+
+  @media (max-width: 720px) {
+    .cfg-row { grid-template-columns: 1fr; gap:8px; }
+    .cfg-actions { justify-content:flex-start; flex-wrap:wrap; }
+    .cfg-sub { text-align:right; }
+  }
+
+  /* Details / Bulk Raw Mode */
+  details { margin-top:4px; }
+  details.raw-box { background:var(--card); border:1px solid var(--line); border-radius:var(--radius); padding:10px 14px; margin-top:14px; }
+  summary { cursor:pointer; color:var(--dim); font-size:13px; font-weight:600; user-select:none; }
+  summary:hover { color:var(--txt); }
+  details[open] summary { margin-bottom:10px; color:var(--txt); }
+
+  /* Sticky Save Bar */
+  .save-bar {
+    position:fixed; bottom:0; right:0; left:0; z-index:40;
+    background:rgba(11,15,20,.92); backdrop-filter:blur(10px);
+    border-top:1px solid var(--line); padding:10px 14px;
+  }
+  .save-bar-inner { max-width:960px; margin:0 auto; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
+  .dirty-ind { font-size:13px; font-weight:600; color:var(--dim); display:inline-flex; align-items:center; gap:7px; }
+  .dirty-ind.dirty { color:var(--amber); }
+  .dirty-dot { width:8px; height:8px; border-radius:50%; background:var(--green); display:inline-block; }
+  .dirty-ind.dirty .dirty-dot { background:var(--amber); box-shadow:0 0 8px rgba(240,201,74,.7); }
+
+  /* Toast */
+  .toast {
+    position:fixed; bottom:74px; left:50%; transform:translateX(-50%) translateY(12px);
+    z-index:80; background:#1c2633; color:var(--txt); border:1px solid var(--line2);
+    border-radius:12px; padding:10px 16px; font-size:13px; font-weight:600;
+    box-shadow:0 12px 32px rgba(0,0,0,.45); opacity:0; pointer-events:none;
+    transition: opacity .2s ease, transform .2s ease; max-width:calc(100vw - 28px); text-align:center;
+  }
+  .toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
+  .toast.ok { border-color:rgba(30,215,96,.55); color:var(--green); }
+  .toast.err { border-color:rgba(255,92,92,.6); color:var(--red); }
+
+  /* Modal */
+  .modal-bg {
+    position:fixed; inset:0; z-index:70; background:rgba(0,0,0,.68); backdrop-filter:blur(3px);
+    display:flex; align-items:center; justify-content:center; padding:14px;
+  }
+  .modal {
+    width:100%; max-width:560px; max-height:calc(100vh - 28px); overflow-y:auto;
+    background:var(--card); border:1px solid var(--line2); border-radius:16px; padding:18px;
+    box-shadow:0 20px 50px rgba(0,0,0,.55);
+  }
+  .modal h3 { margin:0 0 12px; font-size:16px; color:var(--green); }
+  .field { margin-bottom:12px; }
+  .field label { display:block; font-size:12px; color:var(--dim); margin-bottom:5px; font-weight:600; }
+
   .msg { font-size:13px; margin:8px 0; min-height:18px; }
   .ok { color:var(--green); } .err { color:var(--red); }
-  .hidden { display:none; }
-  details { margin-top:8px; } summary { cursor:pointer; color:var(--dim); font-size:13px; }
+  .empty { text-align:center; padding:26px 14px; color:var(--dim); font-size:13px; }
+  .hidden { display:none !important; }
+  .login-card { max-width:420px; margin:48px auto 0; }
+  .approve-row { display:flex; gap:8px; align-items:center; }
+  .approve-row input { flex:1; min-width:0; }
+  .count-hint { font-size:12px; color:var(--dim); }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <h1>Kaser VPN</h1>
-  <div class="sub">لوحة تحكم الأجهزة والكونفيجات</div>
+  <div class="topbar">
+    <div class="brand">
+      <h1>Kaser VPN</h1>
+      <div class="sub">لوحة تحكم الأجهزة والكونفيجات</div>
+    </div>
+    <div class="top-actions hidden" id="topActions">
+      <button class="subtle sm" id="refreshBtn" onclick="refreshState()">↻ تحديث</button>
+      <button class="subtle sm" onclick="logout()">خروج</button>
+    </div>
+  </div>
 
-  <div id="login" class="card">
-    <div style="margin-bottom:8px">كلمة سر اللوحة</div>
-    <input type="password" id="key" placeholder="ADMIN_KEY">
+  <div id="login" class="card login-card">
+    <div class="section-title">تسجيل الدخول</div>
+    <div class="section-sub">أدخل كلمة سر اللوحة (ADMIN_KEY)</div>
+    <input type="password" id="key" placeholder="ADMIN_KEY" onkeydown="if(event.key==='Enter')saveKey()">
     <div class="msg err" id="loginMsg"></div>
-    <button onclick="saveKey()">دخول</button>
+    <button onclick="saveKey()" style="width:100%">دخول</button>
   </div>
 
   <div id="app" class="hidden">
-    <h2>الأجهزة</h2>
-    <div id="devices"></div>
+    <nav class="tabs" role="tablist">
+      <button class="tab active" id="tabBtnDevices" onclick="switchTab('devices')" role="tab">
+        <span>الأجهزة</span>
+        <span class="tab-badge" id="tabDevBadge">0/0</span>
+        <span class="tab-badge pending hidden" id="tabPendingBadge">0 انتظار</span>
+      </button>
+      <button class="tab" id="tabBtnConfigs" onclick="switchTab('configs')" role="tab">
+        <span>الكونفيجات والمجموعات</span>
+        <span class="tab-badge" id="tabCfgBadge">0</span>
+      </button>
+    </nav>
 
-    <h2>الكونفيجات العامة</h2>
-    <div class="sub">بتظهر لكل الأجهزة المتفعّلة — سطر لكل كونفيج</div>
-    <div class="card">
-      <textarea id="global" placeholder="vless://...&#10;vmess://..."></textarea>
-      <div class="msg" id="globalMsg"></div>
-      <button onclick="saveGlobal()">حفظ</button>
-    </div>
+    <!-- Tab 1: Devices -->
+    <section id="tabDevices">
+      <div class="card" style="padding:12px">
+        <div class="toolbar" style="margin-bottom:0">
+          <div class="search-box">
+            <input type="search" id="devSearch" placeholder="ابحث باسم الجهاز، المعرّف، أو الكونفيج..." oninput="onDevSearch(this.value)">
+          </div>
+          <div class="chips" id="devFilterChips"></div>
+        </div>
+      </div>
+      <div id="devices"></div>
+    </section>
 
-    <h2>المجموعات</h2>
-    <div class="sub">اكتب اسم المجموعة قدام كل كونفيج (مثال: راوتر اتصالات). بتظهر كتابات في التطبيق على كل الأجهزة.</div>
-    <div class="card">
+    <!-- Tab 2: Unified Configs & Groups -->
+    <section id="tabConfigs" class="hidden">
       <datalist id="gl"></datalist>
-      <div id="groupsBox"></div>
-      <div class="msg" id="groupsMsg"></div>
-      <button onclick="saveGroups()">حفظ المجموعات</button>
+
+      <!-- Quick Add Box -->
+      <div class="card">
+        <div class="section-title">إضافة كونفيجات سريعة</div>
+        <div class="section-sub">الصق رابطاً واحداً أو عدة روابط (سطر لكل رابط)، واختر مجموعة اختيارية ليتم تصنيفها فوراً.</div>
+        <div class="add-grid">
+          <textarea id="addLinks" placeholder="vless://...&#10;vmess://...&#10;trojan://..."></textarea>
+          <div class="add-side">
+            <input type="text" id="addGroup" list="gl" placeholder="المجموعة (اختياري)">
+            <div class="chips" id="addGroupChips"></div>
+            <button onclick="addConfigs()" style="width:100%">+ إضافة</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Filter & Search -->
+      <div class="card" style="padding:12px">
+        <div class="toolbar" style="margin-bottom:8px">
+          <div class="search-box">
+            <input type="search" id="cfgSearch" placeholder="ابحث باسم الكونفيج أو البروتوكول أو المجموعة..." oninput="onCfgSearch(this.value)">
+          </div>
+          <span class="count-hint" id="cfgShowingCount"></span>
+        </div>
+        <div class="chips" id="cfgGroupChips"></div>
+      </div>
+
+      <!-- Visual Config List -->
+      <div id="cfgList" class="cfg-list"></div>
+
+      <!-- Raw Bulk Mode -->
+      <details class="raw-box" id="rawDetails" ontoggle="onRawToggle()">
+        <summary>وضع النص الخام (تعديل جماعي)</summary>
+        <div class="section-sub">كل سطر يمثّل كونفيج. عند التعديل هنا اضغط «تطبيق النص على القائمة» (أو سيتم تطبيقه تلقائياً عند الحفظ).</div>
+        <textarea id="global" class="tall" placeholder="vless://...&#10;vmess://..." oninput="onRawInput()"></textarea>
+        <div class="row" style="margin-top:8px;justify-content:space-between">
+          <button class="ghost sm" onclick="applyRawToList()">تطبيق النص على القائمة</button>
+          <button class="subtle sm" onclick="copyAllRaw()">نسخ الكل</button>
+        </div>
+      </details>
+    </section>
+  </div>
+</div>
+
+<!-- Sticky Save Bar (shown in Configs tab) -->
+<div class="save-bar hidden" id="saveBar">
+  <div class="save-bar-inner">
+    <div class="dirty-ind" id="dirtyInd">
+      <span class="dirty-dot"></span>
+      <span id="dirtyText">كل التغييرات محفوظة</span>
+    </div>
+    <div class="row" style="flex-wrap:nowrap">
+      <button class="subtle sm hidden" id="discardBtn" onclick="discardChanges()">تراجع</button>
+      <button id="saveAllBtn" onclick="saveAll()">حفظ التغييرات</button>
     </div>
   </div>
 </div>
+
+<!-- Edit Config Modal -->
+<div class="modal-bg hidden" id="editModal" onclick="if(event.target===this)closeEditModal()">
+  <div class="modal">
+    <h3>تعديل الكونفيج</h3>
+    <div class="field">
+      <label for="editName">الاسم الظاهر (يحدّث #fragment أو ps داخل vmess تلقائياً)</label>
+      <input type="text" id="editName" placeholder="اسم الكونفيج">
+    </div>
+    <div class="field">
+      <label for="editGroup">المجموعة</label>
+      <input type="text" id="editGroup" list="gl" placeholder="بدون مجموعة">
+    </div>
+    <div class="field">
+      <label for="editRaw">الرابط الخام (اختياري لتعديله بالكامل)</label>
+      <textarea id="editRaw" style="min-height:110px"></textarea>
+    </div>
+    <div class="row" style="justify-content:flex-end;margin-top:12px">
+      <button class="subtle sm" onclick="closeEditModal()">إلغاء</button>
+      <button class="sm" onclick="saveEditModal()">تطبيق التعديل</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
 <script>
 let KEY = localStorage.getItem('kaser_admin_key') || '';
+let activeTab = 'devices';
+try { activeTab = sessionStorage.getItem('kaser_admin_tab') || 'devices'; } catch (_) {}
+
+let stateDevices = [];
+let stateConfigs = [];
+let stateGroups = {};
+let serverSnapshot = { configs: [], groups: {} };
+let devFilter = 'all';
+let devQuery = '';
+let cfgGroupFilter = '__ALL__';
+let cfgQuery = '';
+let dirty = false;
+let rawDirty = false;
+let editingIdx = -1;
+let toastTimer = null;
+
 if (KEY) { document.getElementById('key').value = KEY; loadState(); }
+
+window.addEventListener('beforeunload', function(e) {
+  if (dirty) { e.preventDefault(); e.returnValue = ''; }
+});
+
+function showToast(text, kind) {
+  const el = document.getElementById('toast');
+  if (!el) return;
+  el.textContent = text;
+  el.className = 'toast show' + (kind ? ' ' + kind : '');
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(function() { el.classList.remove('show'); }, 2600);
+}
 
 function saveKey() {
   KEY = document.getElementById('key').value.trim();
   if (!KEY) return;
   localStorage.setItem('kaser_admin_key', KEY);
+  document.getElementById('loginMsg').textContent = '';
   loadState();
+}
+
+function logout() {
+  if (dirty && !confirm('يوجد تغييرات غير محفوظة. متأكد من الخروج؟')) return;
+  localStorage.removeItem('kaser_admin_key');
+  KEY = '';
+  dirty = false;
+  rawDirty = false;
+  document.getElementById('key').value = '';
+  document.getElementById('app').classList.add('hidden');
+  document.getElementById('topActions').classList.add('hidden');
+  document.getElementById('saveBar').classList.add('hidden');
+  document.getElementById('login').classList.remove('hidden');
 }
 
 async function api(path, method, body) {
@@ -465,13 +767,46 @@ async function api(path, method, body) {
     document.getElementById('loginMsg').textContent = 'كلمة السر غلط';
     document.getElementById('login').classList.remove('hidden');
     document.getElementById('app').classList.add('hidden');
+    document.getElementById('topActions').classList.add('hidden');
+    document.getElementById('saveBar').classList.add('hidden');
     throw new Error('unauthorized');
   }
   if (r.status === 429) {
     document.getElementById('loginMsg').textContent = 'محاولات كتير غلط — استنى شوية وجرب تاني';
+    showToast('محاولات كتير — استنى شوية وجرب تاني', 'err');
     throw new Error('locked');
   }
-  return r.json();
+  const data = await r.json();
+  if (!r.ok || (data && data.ok === false)) {
+    throw new Error((data && data.error) || ('HTTP ' + r.status));
+  }
+  return data;
+}
+
+function switchTab(tab) {
+  activeTab = tab === 'configs' ? 'configs' : 'devices';
+  try { sessionStorage.setItem('kaser_admin_tab', activeTab); } catch (_) {}
+  document.getElementById('tabBtnDevices').classList.toggle('active', activeTab === 'devices');
+  document.getElementById('tabBtnConfigs').classList.toggle('active', activeTab === 'configs');
+  document.getElementById('tabDevices').classList.toggle('hidden', activeTab !== 'devices');
+  document.getElementById('tabConfigs').classList.toggle('hidden', activeTab !== 'configs');
+  document.getElementById('saveBar').classList.toggle('hidden', activeTab !== 'configs');
+}
+
+function setDirty(flag) {
+  dirty = !!flag;
+  const ind = document.getElementById('dirtyInd');
+  const txt = document.getElementById('dirtyText');
+  const disc = document.getElementById('discardBtn');
+  if (ind) ind.classList.toggle('dirty', dirty);
+  if (txt) txt.textContent = dirty ? 'يوجد تغييرات غير محفوظة' : 'كل التغييرات محفوظة';
+  if (disc) disc.classList.toggle('hidden', !dirty);
+}
+
+async function refreshState() {
+  if (dirty && !confirm('يوجد تغييرات غير محفوظة. متأكد من التحديث وفقدانها؟')) return;
+  await loadState();
+  showToast('تم التحديث ✓', 'ok');
 }
 
 async function loadState() {
@@ -479,13 +814,36 @@ async function loadState() {
     const s = await api('/api/state');
     document.getElementById('login').classList.add('hidden');
     document.getElementById('app').classList.remove('hidden');
-    document.getElementById('global').value = (s.global || []).join('\\n');
-    renderDevices(s.devices || []);
-    renderGroups(s.global || [], s.groups || {});
+    document.getElementById('topActions').classList.remove('hidden');
+
+    stateDevices = Array.isArray(s.devices) ? s.devices : [];
+    const rawGlobal = Array.isArray(s.global) ? s.global.map(l => String(l).trim()).filter(Boolean) : [];
+    const rawGroups = (s.groups && typeof s.groups === 'object') ? s.groups : {};
+
+    stateConfigs = rawGlobal.slice();
+    stateGroups = {};
+    for (const line of stateConfigs) {
+      const meta = parseConfigMeta(line);
+      const grp = rawGroups[meta.name] || rawGroups[line] || '';
+      if (grp && String(grp).trim()) {
+        stateGroups[meta.name] = String(grp).trim();
+      }
+    }
+    serverSnapshot = { configs: stateConfigs.slice(), groups: Object.assign({}, stateGroups) };
+    rawDirty = false;
+    setDirty(false);
+    syncRawTextarea();
+    renderDevices();
+    renderConfigsUI();
+    switchTab(activeTab);
   } catch (e) { /* الرسالة ظهرت */ }
 }
 
-function esc(s) { return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"]/g, function(c) {
+    return ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' })[c];
+  });
+}
 
 function fmtBytes(b) {
   const n = Number(b) || 0;
@@ -496,81 +854,635 @@ function fmtBytes(b) {
   return (v >= 100 ? Math.round(v) : v.toFixed(1)) + ' ' + u[i];
 }
 
-function renderDevices(devs) {
+function isDevOnline(d) {
+  const lastSeenMs = d.lastSeenAt ? Date.parse(d.lastSeenAt) : 0;
+  return !!(d.lastSession && d.lastSession.active && lastSeenMs && (Date.now() - lastSeenMs) <= 20 * 60 * 1000);
+}
+
+function isDevPending(d) {
+  return !d.enabled && !d.name && !d.approvedAt;
+}
+
+function onDevSearch(v) {
+  devQuery = String(v || '').trim().toLowerCase();
+  renderDevices();
+}
+
+function setDevFilter(f) {
+  devFilter = f;
+  renderDevices();
+}
+
+function renderDevices() {
+  const devs = stateDevices || [];
+  const onlineCnt = devs.filter(isDevOnline).length;
+  const enabledCnt = devs.filter(d => !!d.enabled).length;
+  const pendingCnt = devs.filter(isDevPending).length;
+
+  const badge = document.getElementById('tabDevBadge');
+  badge.textContent = onlineCnt + '/' + devs.length;
+  badge.title = 'متصل الآن: ' + onlineCnt + ' · مفعّل: ' + enabledCnt + ' · الإجمالي: ' + devs.length;
+
+  const pBadge = document.getElementById('tabPendingBadge');
+  if (pendingCnt > 0) {
+    pBadge.textContent = pendingCnt + ' انتظار';
+    pBadge.classList.remove('hidden');
+  } else {
+    pBadge.classList.add('hidden');
+  }
+
+  const chips = [
+    { id: 'all', label: 'الكل', count: devs.length, cls: '' },
+    { id: 'online', label: 'متصل الآن', count: onlineCnt, cls: '' },
+    { id: 'enabled', label: 'متفعّل', count: enabledCnt, cls: '' },
+    { id: 'pending', label: 'في الانتظار', count: pendingCnt, cls: pendingCnt > 0 ? 'warn' : '' }
+  ];
+  document.getElementById('devFilterChips').innerHTML = chips.map(c =>
+    '<button type="button" class="chip ' + c.cls + (devFilter === c.id ? ' active' : '') +
+    '" onclick="setDevFilter(\\'' + c.id + '\\')">' +
+    '<span>' + c.label + '</span><span class="cnt">(' + c.count + ')</span></button>'
+  ).join('');
+
+  const filtered = devs.filter(d => {
+    if (devFilter === 'online' && !isDevOnline(d)) return false;
+    if (devFilter === 'enabled' && !d.enabled) return false;
+    if (devFilter === 'pending' && !isDevPending(d)) return false;
+    if (devQuery) {
+      const hay = [d.name || '', d.id || '', (d.lastSession && d.lastSession.config) || ''].join(' ').toLowerCase();
+      if (!hay.includes(devQuery)) return false;
+    }
+    return true;
+  });
+
   const el = document.getElementById('devices');
-  if (!devs.length) { el.innerHTML = '<div class="card sub">مفيش أجهزة لسه. أول ما حد يفتح التطبيق، المعرّف بتاعه هيظهر هنا.</div>'; return; }
-  el.innerHTML = devs.map(d => {
-    const badge = d.enabled ? '<span class="badge b-on">متفعّل</span>'
-      : (d.name || d.approvedAt ? '<span class="badge b-off">موقوف</span>' : '<span class="badge b-wait">في الانتظار</span>');
+  if (!devs.length) {
+    el.innerHTML = '<div class="card empty">مفيش أجهزة لسه. أول ما حد يفتح التطبيق، المعرّف بتاعه هيظهر هنا.</div>';
+    return;
+  }
+  if (!filtered.length) {
+    el.innerHTML = '<div class="card empty">لا توجد أجهزة مطابقة للبحث أو الفلتر الحالي.</div>';
+    return;
+  }
+
+  el.innerHTML = '<div class="dev-grid">' + filtered.map(d => {
+    const online = isDevOnline(d);
     const lastSeenMs = d.lastSeenAt ? Date.parse(d.lastSeenAt) : 0;
-    const online = !!(d.lastSession && d.lastSession.active && lastSeenMs && (Date.now() - lastSeenMs) <= 20 * 60 * 1000);
-    const status = online
-      ? '<span style="color:var(--green)">● متصل الآن</span>'
+    const badgeHtml = d.enabled ? '<span class="badge b-on">متفعّل</span>'
+      : (d.name || d.approvedAt ? '<span class="badge b-off">موقوف</span>' : '<span class="badge b-wait">في الانتظار</span>');
+    const statusHtml = online
+      ? '<span style="color:var(--green);font-weight:700">● متصل الآن</span>'
       : (lastSeenMs ? '<span style="color:var(--dim)">○ غير متصل</span>' : '');
-    const cfg = d.lastSession && d.lastSession.config ? ' · ' + esc(d.lastSession.config) : '';
+    const cfgNameStr = d.lastSession && d.lastSession.config ? String(d.lastSession.config) : '';
+    const cfgHtml = cfgNameStr
+      ? '<span class="dev-cfg" title="' + esc(cfgNameStr) + '">· ' + esc(cfgNameStr) + '</span>'
+      : '';
     const down = (d.usage && d.usage.down) || 0;
     const up = (d.usage && d.usage.up) || 0;
-    const lines = [];
-    if (status) lines.push(status + cfg);
-    else if (d.lastSession && d.lastSession.config) lines.push(esc(d.lastSession.config));
-    if (d.usage || d.lastSession) lines.push('↓ ' + fmtBytes(down) + ' · ↑ ' + fmtBytes(up));
-    const meta = lines.length ? '<div class="sub" style="margin:6px 0 0;font-size:12px">' + lines.join('<br>') + '</div>' : '';
+    const metaLines = [];
+    if (statusHtml || cfgHtml) metaLines.push('<div class="dev-meta-line">' + statusHtml + cfgHtml + '</div>');
+    if (d.usage || d.lastSession) {
+      metaLines.push('<div class="usage-line"><span dir="ltr" style="unicode-bidi:isolate;display:inline-block">↓ ' + fmtBytes(down) + ' · ↑ ' + fmtBytes(up) + '</span></div>');
+    }
+    const metaHtml = metaLines.length ? '<div class="dev-meta">' + metaLines.join('') + '</div>' : '';
     const approve = d.enabled ? '' :
-      '<div class="row" style="margin-top:8px"><input type="text" id="nm-' + d.id + '" placeholder="اسم صاحب الجهاز (مثال: ماما)">' +
-      '<button onclick="approve(\\'' + d.id + '\\')">تفعيل</button></div>';
+      '<div class="approve-row"><input type="text" id="nm-' + esc(d.id) + '" placeholder="اسم صاحب الجهاز (مثال: ماما)">' +
+      '<button class="sm" onclick="approve(\\'' + esc(d.id) + '\\')">تفعيل</button></div>';
     const manage = d.enabled ?
-      '<div class="row" style="margin-top:8px">' +
-      '<button class="ghost" onclick="toggleDev(\\'' + d.id + '\\', false)">إيقاف مؤقت</button>' +
-      '<button class="danger" onclick="delDev(\\'' + d.id + '\\')">حذف</button></div>'
-      : (d.name || d.approvedAt ? '<div class="row" style="margin-top:8px">' +
-      '<button class="ghost" onclick="toggleDev(\\'' + d.id + '\\', true)">تشغيل تاني</button>' +
-      '<button class="danger" onclick="delDev(\\'' + d.id + '\\')">حذف</button></div>' : '');
+      '<div class="row">' +
+      '<button class="ghost sm" onclick="toggleDev(\\'' + esc(d.id) + '\\', false)">إيقاف مؤقت</button>' +
+      '<button class="danger sm" onclick="delDev(\\'' + esc(d.id) + '\\')">حذف</button></div>'
+      : (d.name || d.approvedAt ? '<div class="row">' +
+      '<button class="ghost sm" onclick="toggleDev(\\'' + esc(d.id) + '\\', true)">تشغيل تاني</button>' +
+      '<button class="danger sm" onclick="delDev(\\'' + esc(d.id) + '\\')">حذف</button></div>' : '');
     const extra = '<details><summary>كونفيجات إضافية للجهاز ده بس (اختياري)</summary>' +
-      '<textarea id="cf-' + d.id + '" placeholder="سطر لكل كونفيج">' + esc((d.configs || []).join('\\n')) + '</textarea>' +
-      '<div class="row" style="margin-top:6px"><button class="ghost" onclick="saveDevConfigs(\\'' + d.id + '\\')">حفظ الإضافية</button></div></details>';
-    return '<div class="dev"><div class="row" style="justify-content:space-between"><b>' + esc(d.name || 'بدون اسم') + '</b>' + badge + '</div>' +
-      '<div class="id">' + d.id + '</div>' + meta + approve + manage + extra + '</div>';
-  }).join('');
+      '<textarea id="cf-' + esc(d.id) + '" placeholder="سطر لكل كونفيج">' + esc((d.configs || []).join('\\n')) + '</textarea>' +
+      '<div class="row" style="margin-top:6px"><button class="ghost sm" onclick="saveDevConfigs(\\'' + esc(d.id) + '\\')">حفظ الإضافية</button></div></details>';
+    return '<div class="dev' + (online ? ' is-online' : '') + '">' +
+      '<div class="dev-head"><div class="dev-name" title="' + esc(d.name || 'بدون اسم') + '">' + esc(d.name || 'بدون اسم') + '</div>' + badgeHtml + '</div>' +
+      '<div class="id">' + esc(d.id) + '</div>' + metaHtml + approve + manage + extra + '</div>';
+  }).join('') + '</div>';
 }
 
 async function approve(id) {
-  const name = document.getElementById('nm-' + id).value.trim();
-  if (!name) { alert('اكتب اسم صاحب الجهاز الأول'); return; }
-  await api('/api/device/approve', 'POST', { id, name });
-  loadState();
+  const input = document.getElementById('nm-' + id);
+  const name = input ? input.value.trim() : '';
+  if (!name) { showToast('اكتب اسم صاحب الجهاز الأول', 'err'); return; }
+  try {
+    await api('/api/device/approve', 'POST', { id, name });
+    showToast('تم تفعيل الجهاز ✓', 'ok');
+    await loadState();
+  } catch (e) { showToast('فشل تفعيل الجهاز', 'err'); }
 }
-async function toggleDev(id, on) { await api(on ? '/api/device/enable' : '/api/device/disable', 'POST', { id }); loadState(); }
-async function delDev(id) { if (confirm('متأكد إنك عايز تحذف الجهاز ده؟')) { await api('/api/device/delete', 'POST', { id }); loadState(); } }
-async function saveDevConfigs(id) { await api('/api/device/configs', 'POST', { id, configs: document.getElementById('cf-' + id).value }); loadState(); }
-function cfgName(l) {
-  const h = l.lastIndexOf('#');
-  if (h < 0 || h === l.length - 1) return l;
-  try { return decodeURIComponent(l.slice(h + 1)).trim(); } catch (e) { return l.slice(h + 1).trim(); }
+async function toggleDev(id, on) {
+  try {
+    await api(on ? '/api/device/enable' : '/api/device/disable', 'POST', { id });
+    showToast(on ? 'تم تشغيل الجهاز ✓' : 'تم إيقاف الجهاز مؤقتاً', 'ok');
+    await loadState();
+  } catch (e) { showToast('تعذر تحديث حالة الجهاز', 'err'); }
 }
-function renderGroups(global, groups) {
-  const names = [...new Set((global || []).map(cfgName))];
-  const known = [...new Set(Object.values(groups || {}))];
+async function delDev(id) {
+  if (!confirm('متأكد إنك عايز تحذف الجهاز ده؟')) return;
+  try {
+    await api('/api/device/delete', 'POST', { id });
+    showToast('تم حذف الجهاز ✓', 'ok');
+    await loadState();
+  } catch (e) { showToast('تعذر حذف الجهاز', 'err'); }
+}
+async function saveDevConfigs(id) {
+  try {
+    await api('/api/device/configs', 'POST', { id, configs: document.getElementById('cf-' + id).value });
+    showToast('تم حفظ الكونفيجات الإضافية ✓', 'ok');
+    await loadState();
+  } catch (e) { showToast('فشل حفظ الكونفيجات الإضافية', 'err'); }
+}
+
+/* ---------------- تحليل وتعديل أسماء الكونفيجات ---------------- */
+
+function b64DecodeUtf8(input) {
+  let b64 = String(input || '').trim().replace(/\\s+/g, '').replace(/-/g, '+').replace(/_/g, '/');
+  if (!b64) return '';
+  const pad = b64.length % 4;
+  if (pad) b64 += '='.repeat(4 - pad);
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  if (typeof TextDecoder !== 'undefined') {
+    return new TextDecoder('utf-8').decode(bytes);
+  }
+  let pct = '';
+  for (let i = 0; i < bytes.length; i++) pct += '%' + bytes[i].toString(16).padStart(2, '0');
+  return decodeURIComponent(pct);
+}
+
+function b64EncodeUtf8(str) {
+  let bytes;
+  if (typeof TextEncoder !== 'undefined') {
+    bytes = new TextEncoder().encode(String(str));
+  } else {
+    const utf8 = unescape(encodeURIComponent(String(str)));
+    bytes = new Uint8Array(utf8.length);
+    for (let i = 0; i < utf8.length; i++) bytes[i] = utf8.charCodeAt(i);
+  }
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+
+function extractHostPort(uri) {
+  try {
+    const noHash = String(uri || '').split('#')[0];
+    const schemeEnd = noHash.indexOf('://');
+    const rest = schemeEnd >= 0 ? noHash.slice(schemeEnd + 3) : noHash;
+    const beforeQ = rest.split(/[/?]/)[0];
+    const at = beforeQ.lastIndexOf('@');
+    const hp = at >= 0 ? beforeQ.slice(at + 1) : beforeQ;
+    return hp.trim();
+  } catch (e) {
+    return '';
+  }
+}
+
+function parseConfigMeta(line) {
+  const raw = String(line || '').trim();
+  const pm = raw.match(/^([a-zA-Z][a-zA-Z0-9+.-]*):\\/\\//);
+  const protocol = pm ? pm[1].toUpperCase() : 'CONFIG';
+  let name = '';
+  let endpoint = '';
+  let isVmess = false;
+
+  if (protocol === 'VMESS') {
+    isVmess = true;
+    const body = raw.slice(8).split('#')[0].trim();
+    try {
+      const obj = JSON.parse(b64DecodeUtf8(body));
+      if (obj && typeof obj === 'object') {
+        if (obj.add) endpoint = String(obj.add) + (obj.port ? ':' + String(obj.port) : '');
+        if (obj.ps && String(obj.ps).trim()) name = String(obj.ps).trim();
+        else if (endpoint) name = endpoint;
+      }
+    } catch (e) {
+      /* fallback below */
+    }
+    if (!name) {
+      const h = raw.lastIndexOf('#');
+      if (h > 8 && h < raw.length - 1) {
+        try { name = decodeURIComponent(raw.slice(h + 1)).trim(); } catch (e) { name = raw.slice(h + 1).trim(); }
+      }
+    }
+    if (!name) name = endpoint || 'vmess';
+  } else {
+    endpoint = extractHostPort(raw);
+    const h = raw.lastIndexOf('#');
+    if (h >= 0 && h < raw.length - 1) {
+      const frag = raw.slice(h + 1);
+      try { name = decodeURIComponent(frag).trim(); } catch (e) { name = frag.trim(); }
+    }
+    if (!name) name = endpoint || raw;
+  }
+
+  return { protocol: protocol, name: name, endpoint: endpoint, raw: raw, isVmess: isVmess };
+}
+
+function updateConfigName(line, newName) {
+  const raw = String(line || '').trim();
+  const clean = String(newName || '').trim();
+  if (/^vmess:\\/\\//i.test(raw)) {
+    const hashIdx = raw.indexOf('#');
+    const body = (hashIdx >= 0 ? raw.slice(8, hashIdx) : raw.slice(8)).trim();
+    try {
+      const obj = JSON.parse(b64DecodeUtf8(body));
+      if (obj && typeof obj === 'object') {
+        obj.ps = clean;
+        return 'vmess://' + b64EncodeUtf8(JSON.stringify(obj));
+      }
+    } catch (e) {
+      /* fallback to fragment update */
+    }
+  }
+  const h = raw.lastIndexOf('#');
+  const base = h >= 0 ? raw.slice(0, h) : raw;
+  return clean ? (base + '#' + encodeURIComponent(clean)) : base;
+}
+
+function protoClass(proto) {
+  const p = String(proto || '').toUpperCase();
+  if (p === 'VLESS') return 'p-vless';
+  if (p === 'VMESS') return 'p-vmess';
+  if (p === 'TROJAN') return 'p-trojan';
+  if (p === 'SS' || p === 'SHADOWSOCKS') return 'p-ss';
+  if (p === 'SSR') return 'p-ssr';
+  if (p === 'SSH') return 'p-ssh';
+  return 'p-other';
+}
+
+function getKnownGroups() {
+  const set = new Set();
+  for (const line of stateConfigs) {
+    const g = (stateGroups[parseConfigMeta(line).name] || '').trim();
+    if (g) set.add(g);
+  }
+  return [...set].sort(function(a, b) { return a.localeCompare(b, 'ar'); });
+}
+
+function syncRawTextarea() {
+  const ta = document.getElementById('global');
+  if (ta) ta.value = stateConfigs.join('\\n');
+  rawDirty = false;
+}
+
+function onRawToggle() {
+  const det = document.getElementById('rawDetails');
+  if (det && det.open && !rawDirty) syncRawTextarea();
+}
+
+function onRawInput() {
+  rawDirty = true;
+  setDirty(true);
+}
+
+function applyRawToList(silent) {
+  const ta = document.getElementById('global');
+  if (!ta) return;
+  const oldGroups = Object.assign({}, stateGroups);
+  const lines = ta.value.split('\\n').map(l => l.trim()).filter(l => l && !l.startsWith('#'));
+  stateConfigs = lines;
+  const nextGroups = {};
+  for (const line of stateConfigs) {
+    const m = parseConfigMeta(line);
+    const g = oldGroups[m.name] || oldGroups[line] || '';
+    if (g) nextGroups[m.name] = g;
+  }
+  stateGroups = nextGroups;
+  rawDirty = false;
+  setDirty(true);
+  renderConfigsUI();
+  if (!silent) showToast('تم تطبيق النص الخام (' + lines.length + ' كونفيج)', 'ok');
+}
+
+function onCfgSearch(v) {
+  cfgQuery = String(v || '').trim().toLowerCase();
+  renderConfigListOnly();
+}
+
+function setCfgGroupFilter(g) {
+  cfgGroupFilter = g;
+  renderConfigsUI();
+}
+
+function pickAddGroup(g) {
+  const inp = document.getElementById('addGroup');
+  if (!inp) return;
+  inp.value = (inp.value.trim() === g) ? '' : g;
+  renderGroupSuggestions();
+}
+
+function addConfigs() {
+  if (rawDirty) applyRawToList(true);
+  const ta = document.getElementById('addLinks');
+  const grpInp = document.getElementById('addGroup');
+  const grp = grpInp ? grpInp.value.trim().slice(0, 60) : '';
+  const lines = String(ta.value || '').split('\\n').map(l => l.trim()).filter(l => l && !l.startsWith('#'));
+  if (!lines.length) { showToast('الصق رابط كونفيج واحد على الأقل', 'err'); return; }
+  const existing = new Set(stateConfigs);
+  let added = 0, skipped = 0;
+  for (const line of lines) {
+    if (existing.has(line)) { skipped++; continue; }
+    existing.add(line);
+    stateConfigs.push(line);
+    if (grp) {
+      const m = parseConfigMeta(line);
+      stateGroups[m.name] = grp;
+    }
+    added++;
+  }
+  if (added > 0) {
+    ta.value = '';
+    setDirty(true);
+    syncRawTextarea();
+    renderConfigsUI();
+    showToast('تمت إضافة ' + added + (skipped ? ' (تم تخطي ' + skipped + ' مكرر)' : '') + ' — اضغط حفظ التغييرات', 'ok');
+  } else {
+    showToast('كل الروابط مضافة مسبقاً (' + skipped + ' مكرر)', 'err');
+  }
+}
+
+function renderGroupSuggestions() {
+  const known = getKnownGroups();
   document.getElementById('gl').innerHTML = known.map(g => '<option value="' + esc(g) + '">').join('');
-  document.getElementById('groupsBox').innerHTML = names.map(n =>
-    '<div class="row" style="margin-bottom:6px"><div style="flex:1;min-width:140px">' + esc(n) + '</div>' +
-    '<input type="text" list="gl" data-n="' + esc(n) + '" value="' + esc((groups || {})[n] || '') + '" placeholder="المجموعة" style="flex:1;min-width:120px"></div>'
-  ).join('') || '<div class="sub">احفظ الكونفيجات الأول</div>';
+  const addGrpVal = (document.getElementById('addGroup').value || '').trim();
+  const addBox = document.getElementById('addGroupChips');
+  addBox.innerHTML = known.map(g =>
+    '<button type="button" class="chip' + (addGrpVal === g ? ' active' : '') +
+    '" data-pick-group="' + esc(g) + '"><span class="chip-label">' + esc(g) + '</span></button>'
+  ).join('');
+  addBox.querySelectorAll('[data-pick-group]').forEach(btn => {
+    btn.addEventListener('click', function() { pickAddGroup(btn.getAttribute('data-pick-group')); });
+  });
 }
-async function saveGroups() {
-  const g = {};
-  document.querySelectorAll('#groupsBox input[data-n]').forEach(i => { const v = i.value.trim(); if (v) g[i.dataset.n] = v; });
-  await api('/api/groups', 'POST', { groups: g });
-  const m = document.getElementById('groupsMsg');
-  m.textContent = 'اتحفظت ✓'; m.className = 'msg ok';
-  setTimeout(() => { m.textContent = ''; }, 2000);
+
+function renderConfigsUI() {
+  document.getElementById('tabCfgBadge').textContent = String(stateConfigs.length);
+  renderGroupSuggestions();
+
+  const counts = {};
+  let ungrouped = 0;
+  for (const line of stateConfigs) {
+    const g = (stateGroups[parseConfigMeta(line).name] || '').trim();
+    if (!g) ungrouped++;
+    else counts[g] = (counts[g] || 0) + 1;
+  }
+  const known = Object.keys(counts).sort(function(a, b) { return a.localeCompare(b, 'ar'); });
+  if (cfgGroupFilter !== '__ALL__' && cfgGroupFilter !== '__NONE__' && !counts[cfgGroupFilter]) {
+    cfgGroupFilter = '__ALL__';
+  }
+
+  const chipParts = [
+    { key: '__ALL__', label: 'الكل', cnt: stateConfigs.length },
+    { key: '__NONE__', label: 'بدون مجموعة', cnt: ungrouped }
+  ].concat(known.map(g => ({ key: g, label: g, cnt: counts[g] })));
+
+  const filterEl = document.getElementById('cfgGroupChips');
+  filterEl.innerHTML = chipParts.map(c =>
+    '<button type="button" class="chip' + (cfgGroupFilter === c.key ? ' active' : '') +
+    '" data-filter-group="' + esc(c.key) + '"><span class="chip-label">' + esc(c.label) +
+    '</span><span class="cnt">(' + c.cnt + ')</span></button>'
+  ).join('');
+  filterEl.querySelectorAll('[data-filter-group]').forEach(btn => {
+    btn.addEventListener('click', function() { setCfgGroupFilter(btn.getAttribute('data-filter-group')); });
+  });
+
+  renderConfigListOnly();
 }
-async function saveGlobal() {
-  await api('/api/global', 'POST', { configs: document.getElementById('global').value });
-  const m = document.getElementById('globalMsg');
-  m.textContent = 'اتحفظت ✓'; m.className = 'msg ok';
-  setTimeout(() => { m.textContent = ''; }, 2000);
-  loadState();
+
+function renderConfigListOnly() {
+  const listEl = document.getElementById('cfgList');
+  const metas = stateConfigs.map((line, idx) => {
+    const meta = parseConfigMeta(line);
+    const group = (stateGroups[meta.name] || '').trim();
+    return { idx: idx, line: line, meta: meta, group: group };
+  });
+
+  const filtered = metas.filter(item => {
+    if (cfgGroupFilter === '__NONE__' && item.group) return false;
+    if (cfgGroupFilter !== '__ALL__' && cfgGroupFilter !== '__NONE__' && item.group !== cfgGroupFilter) return false;
+    if (cfgQuery) {
+      const hay = (item.meta.name + ' ' + item.meta.protocol + ' ' + item.group + ' ' + item.meta.endpoint).toLowerCase();
+      if (!hay.includes(cfgQuery)) return false;
+    }
+    return true;
+  });
+
+  const countEl = document.getElementById('cfgShowingCount');
+  countEl.textContent = filtered.length === metas.length
+    ? (metas.length + ' كونفيج')
+    : ('عرض ' + filtered.length + ' من ' + metas.length);
+
+  if (!metas.length) {
+    listEl.innerHTML = '<div class="card empty">مفيش كونفيجات لسه. الصق روابطك في مربع «إضافة كونفيجات سريعة» فوق.</div>';
+    return;
+  }
+  if (!filtered.length) {
+    listEl.innerHTML = '<div class="card empty">لا توجد كونفيجات مطابقة للبحث أو المجموعة المختارة.</div>';
+    return;
+  }
+
+  listEl.innerHTML = filtered.map(item => {
+    const i = item.idx;
+    const sub = item.meta.endpoint && item.meta.endpoint !== item.meta.name ? item.meta.endpoint : '';
+    return '<div class="cfg-row" data-idx="' + i + '">' +
+      '<div class="cfg-main">' +
+        '<span class="proto ' + protoClass(item.meta.protocol) + '">' + esc(item.meta.protocol) + '</span>' +
+        '<div class="cfg-title-wrap">' +
+          '<div class="cfg-title" title="' + esc(item.meta.name) + '">' + esc(item.meta.name) + '</div>' +
+          (sub ? '<div class="cfg-sub" title="' + esc(sub) + '">' + esc(sub) + '</div>' : '') +
+        '</div>' +
+      '</div>' +
+      '<div class="cfg-group">' +
+        '<input type="text" list="gl" value="' + esc(item.group) + '" placeholder="بدون مجموعة" data-grp-idx="' + i + '">' +
+      '</div>' +
+      '<div class="cfg-actions">' +
+        '<button type="button" class="icon-btn" title="تعديل" data-act="edit" data-idx="' + i + '">تعديل</button>' +
+        '<button type="button" class="icon-btn" title="نسخ الرابط" data-act="copy" data-idx="' + i + '">نسخ</button>' +
+        '<button type="button" class="icon-btn" title="أعلى" data-act="up" data-idx="' + i + '"' + (i === 0 ? ' disabled' : '') + '>▲</button>' +
+        '<button type="button" class="icon-btn" title="أسفل" data-act="down" data-idx="' + i + '"' + (i === stateConfigs.length - 1 ? ' disabled' : '') + '>▼</button>' +
+        '<button type="button" class="icon-btn danger-icon" title="حذف" data-act="del" data-idx="' + i + '">حذف</button>' +
+      '</div>' +
+    '</div>';
+  }).join('');
+
+  listEl.querySelectorAll('input[data-grp-idx]').forEach(inp => {
+    const idx = parseInt(inp.getAttribute('data-grp-idx'), 10);
+    inp.addEventListener('input', function() {
+      const name = parseConfigMeta(stateConfigs[idx]).name;
+      const val = inp.value.trim().slice(0, 60);
+      if (val) stateGroups[name] = val;
+      else delete stateGroups[name];
+      setDirty(true);
+      renderGroupSuggestions();
+    });
+    inp.addEventListener('change', function() {
+      renderConfigsUI();
+    });
+  });
+
+  listEl.querySelectorAll('button[data-act]').forEach(btn => {
+    btn.addEventListener('click', function() {
+      const idx = parseInt(btn.getAttribute('data-idx'), 10);
+      const act = btn.getAttribute('data-act');
+      if (act === 'edit') openEditModal(idx);
+      else if (act === 'copy') copyConfig(idx);
+      else if (act === 'up') moveConfig(idx, -1);
+      else if (act === 'down') moveConfig(idx, 1);
+      else if (act === 'del') deleteConfig(idx);
+    });
+  });
 }
+
+function copyText(text, okMsg) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(
+      function() { showToast(okMsg, 'ok'); },
+      function() { fallbackCopy(text, okMsg); }
+    );
+  } else {
+    fallbackCopy(text, okMsg);
+  }
+}
+
+function fallbackCopy(text, okMsg) {
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.select();
+  try { document.execCommand('copy'); showToast(okMsg, 'ok'); } catch (_) { showToast('تعذر النسخ', 'err'); }
+  document.body.removeChild(ta);
+}
+
+function copyConfig(idx) {
+  const line = stateConfigs[idx];
+  if (!line) return;
+  copyText(line, 'تم نسخ الرابط ✓');
+}
+
+function copyAllRaw() {
+  if (rawDirty) applyRawToList(true);
+  copyText(stateConfigs.join('\\n'), 'تم نسخ كل الكونفيجات ✓');
+}
+
+function moveConfig(idx, dir) {
+  const target = idx + dir;
+  if (target < 0 || target >= stateConfigs.length) return;
+  const tmp = stateConfigs[idx];
+  stateConfigs[idx] = stateConfigs[target];
+  stateConfigs[target] = tmp;
+  setDirty(true);
+  syncRawTextarea();
+  renderConfigsUI();
+}
+
+function deleteConfig(idx) {
+  const line = stateConfigs[idx];
+  if (!line) return;
+  const name = parseConfigMeta(line).name;
+  stateConfigs.splice(idx, 1);
+  const stillUsed = stateConfigs.some(l => parseConfigMeta(l).name === name);
+  if (!stillUsed) delete stateGroups[name];
+  setDirty(true);
+  syncRawTextarea();
+  renderConfigsUI();
+  showToast('تم حذف الكونفيج (اضغط حفظ التغييرات للتأكيد)', '');
+}
+
+function openEditModal(idx) {
+  const line = stateConfigs[idx];
+  if (!line) return;
+  editingIdx = idx;
+  const meta = parseConfigMeta(line);
+  document.getElementById('editName').value = meta.name;
+  document.getElementById('editGroup').value = stateGroups[meta.name] || '';
+  document.getElementById('editRaw').value = line;
+  document.getElementById('editModal').classList.remove('hidden');
+}
+
+function closeEditModal() {
+  editingIdx = -1;
+  document.getElementById('editModal').classList.add('hidden');
+}
+
+function saveEditModal() {
+  if (editingIdx < 0 || editingIdx >= stateConfigs.length) { closeEditModal(); return; }
+  const origLine = stateConfigs[editingIdx];
+  const origMeta = parseConfigMeta(origLine);
+  const newName = document.getElementById('editName').value.trim();
+  const newGroup = document.getElementById('editGroup').value.trim().slice(0, 60);
+  let newRaw = document.getElementById('editRaw').value.trim();
+  if (!newRaw) { showToast('الرابط لا يمكن أن يكون فارغاً', 'err'); return; }
+
+  // إذا تم تعديل الاسم بدون تغيير الرابط يدوياً، نحدّث #fragment أو ps داخل vmess تلقائياً
+  if (newRaw === origLine && newName !== origMeta.name) {
+    newRaw = updateConfigName(origLine, newName);
+  }
+  const finalMeta = parseConfigMeta(newRaw);
+  stateConfigs[editingIdx] = newRaw;
+
+  if (origMeta.name !== finalMeta.name) {
+    const stillUsed = stateConfigs.some(l => parseConfigMeta(l).name === origMeta.name);
+    if (!stillUsed) delete stateGroups[origMeta.name];
+  }
+  if (newGroup) stateGroups[finalMeta.name] = newGroup;
+  else delete stateGroups[finalMeta.name];
+
+  closeEditModal();
+  setDirty(true);
+  syncRawTextarea();
+  renderConfigsUI();
+  showToast('تم تعديل الكونفيج (اضغط حفظ التغييرات)', 'ok');
+}
+
+function discardChanges() {
+  if (!confirm('تراجع عن كل التغييرات غير المحفوظة؟')) return;
+  stateConfigs = serverSnapshot.configs.slice();
+  stateGroups = Object.assign({}, serverSnapshot.groups);
+  rawDirty = false;
+  setDirty(false);
+  syncRawTextarea();
+  renderConfigsUI();
+  showToast('تم التراجع عن التغييرات', '');
+}
+
+async function saveAll() {
+  if (rawDirty) applyRawToList(true);
+  const btn = document.getElementById('saveAllBtn');
+  btn.disabled = true;
+  btn.textContent = 'جاري الحفظ...';
+  try {
+    const cleanGroups = {};
+    for (const line of stateConfigs) {
+      const name = parseConfigMeta(line).name;
+      const g = (stateGroups[name] || '').trim().slice(0, 60);
+      if (name && g) cleanGroups[name] = g;
+    }
+    await api('/api/global', 'POST', { configs: stateConfigs.join('\\n') });
+    await api('/api/groups', 'POST', { groups: cleanGroups });
+    serverSnapshot = { configs: stateConfigs.slice(), groups: Object.assign({}, cleanGroups) };
+    stateGroups = cleanGroups;
+    setDirty(false);
+    syncRawTextarea();
+    renderConfigsUI();
+    showToast('تم حفظ الكونفيجات والمجموعات ✓', 'ok');
+  } catch (e) {
+    if (e.message !== 'unauthorized' && e.message !== 'locked') {
+      showToast('فشل الحفظ: ' + e.message, 'err');
+    }
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'حفظ التغييرات';
+  }
+}
+
+document.getElementById('addGroup').addEventListener('input', renderGroupSuggestions);
 </script>
 </body>
 </html>`;
