@@ -35,6 +35,7 @@ class MethodHandler(private val scope: CoroutineScope) : FlutterPlugin,
             Stop("stop"),
             Restart("restart"),
             GetGrpcServerPublicKey("get_grpc_server_public_key"),
+            NotifyManualSwitch("notify_manual_switch"),
 
         }
     }
@@ -53,6 +54,12 @@ class MethodHandler(private val scope: CoroutineScope) : FlutterPlugin,
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
+            Trigger.NotifyManualSwitch.method -> {
+                val durationMs = call.argument<Number>("durationMs")?.toLong() ?: 20_000L
+                BoxService.pauseWatchdog(durationMs.coerceIn(0L, 60_000L))
+                result.success(true)
+            }
+
             Trigger.GetGrpcServerPublicKey.method -> {
                 GlobalScope.launch {
                     result.answer(call.method) { Mobile.getServerPublicKey() }

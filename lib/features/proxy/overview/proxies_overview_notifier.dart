@@ -317,6 +317,8 @@ class ProxiesOverviewNotifier extends _$ProxiesOverviewNotifier with AppLogger {
       return;
     }
     _switching = outboundTag;
+    core.beginOutboundSwitch();
+    core.core.notifyManualSwitch();
     try {
       final outbounds = state.value!;
       await ref.read(hapticServiceProvider.notifier).lightImpact();
@@ -360,6 +362,7 @@ class ProxiesOverviewNotifier extends _$ProxiesOverviewNotifier with AppLogger {
         state = AsyncValue.data(outbounds);
       }
     } finally {
+      core.endOutboundSwitch();
       if (_switching == outboundTag) _switching = null;
     }
   }

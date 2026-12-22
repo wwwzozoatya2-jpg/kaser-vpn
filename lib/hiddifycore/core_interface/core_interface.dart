@@ -156,6 +156,10 @@ class CoreInterface {
     return true;
   }
 
+  /// Tells the platform VPN watchdog (if any) that a manual outbound switch is starting so it
+  /// holds off automated health probes and round-trip switches while the switch settles.
+  void notifyManualSwitch({Duration duration = const Duration(seconds: 20)}) {}
+
   /// The client of the core that owns the engine, when that is not [bgClient]. Desktop runs the
   /// engine in a process of its own, and only that core counts the traffic the app shows: asking
   /// the foreground core for stats answered zeros, which is why the Linux and Windows cards sat at
