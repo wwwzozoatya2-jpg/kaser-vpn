@@ -137,7 +137,7 @@ patch("ray2sing/ray2sing/ssh.go", [
         "\t\t\tUDPOverTCP: &T.UDPOverTCPOptions{\n\t\t\t\tEnabled: true,\n\t\t\t},\n\t\t},\n\t}\n\treturn &result, nil\n",
         "\t\tUDPOverTCP: &T.UDPOverTCPOptions{\n\t\t\tEnabled: true,\n\t\t},\n\t}\n"
         "\t// H: a server that answers TLS on its port instead of SSH: run SSH inside TLS\n"
-        "\tif strings.Contains(sshURL, \":443\") || decoded[\"tls\"] == \"1\" || decoded[\"security\"] == \"tls\" {\n"
+        "\tif opts.ServerPort == 443 || decoded[\"tls\"] == \"1\" || decoded[\"security\"] == \"tls\" {\n"
         "\t\topts.TLS = &T.OutboundTLSOptions{Enabled: true, Insecure: true}\n"
         "\t\tif name := decoded[\"sni\"]; name != \"\" {\n"
         "\t\t\topts.TLS.ServerName = name\n"

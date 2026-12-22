@@ -39,6 +39,8 @@ jobs:
           path: app
 
       - name: Check out the core
+        env:
+          COMMIT_INPUT: ${{ inputs.commit }}
         run: |
           git config --global url."https://github.com/".insteadOf "ssh://git@github.com/"
           git config --global url."https://github.com/".insteadOf "git@github.com:"
@@ -62,6 +64,12 @@ jobs:
           git -C ray2sing status --porcelain
           sha256sum hiddify-sing-box/option/ssh.go hiddify-sing-box/protocol/ssh/outbound.go ray2sing/ray2sing/ssh.go
 
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: hiddify-core/go.mod
+          cache: false
+
       - name: Apply the Kaser patches to the core
         run: |
           set -euo pipefail
@@ -76,12 +84,6 @@ jobs:
           gofmt -l v2/hcore/coreinfo.go hiddify-sing-box/protocol/mixed/inbound.go
           echo "== building the core package"
           go build ./v2/hcore
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: hiddify-core/go.mod
-          cache: false
 
       - name: Set up Java
         uses: actions/setup-java@v5

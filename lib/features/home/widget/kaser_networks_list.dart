@@ -895,7 +895,12 @@ class KaserNetworkSheet extends HookConsumerWidget {
     final groups = useValueListenable(kaserGroups);
     final panelGroups = useValueListenable(kaserPanelGroups);
     useEffect(() {
-      Future.microtask(() => kaserGroupsLoad(prefs));
+      if (prefs != null) {
+        Future.microtask(() {
+          kaserGroupsLoad(prefs);
+          kaserProbesLoad(prefs);
+        });
+      }
       return null;
     }, [prefs != null]);
     final probes = useValueListenable(kaserProbes);
@@ -978,7 +983,7 @@ class KaserNetworkSheet extends HookConsumerWidget {
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
             child: Text(
-              'الرقم من غير ~ اتقاس بطلب حقيقي جوه الاتصال. اللي جنبه ~ معناه السيرفر رد بس.',
+              strings.pingLegend,
               style: theme.textTheme.labelSmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
             ),
           ),
@@ -1037,7 +1042,7 @@ class KaserNetworkSheet extends HookConsumerWidget {
                         ),
                         if (item.tag == fastest?.tag)
                           Text(
-                            '⚡ الأسرع',
+                            strings.fastest,
                             style: theme.textTheme.labelSmall?.copyWith(
                               color: theme.colorScheme.primary,
                               fontWeight: FontWeight.w600,

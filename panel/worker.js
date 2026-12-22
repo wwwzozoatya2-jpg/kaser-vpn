@@ -34,6 +34,7 @@ const SUB_HEADERS = {
 const RL_REGISTER = { limit: 10, windowSec: 600 };   // 10 محاولات / 10 دقائق لكل IP
 const RL_SUB = { limit: 60, windowSec: 600 };        // 60 طلب / 10 دقائق لكل IP
 const RL_VERSION = { limit: 180, windowSec: 600 };   // خفيف: فحص رقم النسخة كل شوية
+const RL_USAGE = { limit: 120, windowSec: 600 };
 const ADMIN_MAX_WRONG = 5;                            // بعدها lockout متصاعد
 
 export default {
@@ -57,6 +58,9 @@ export default {
     }
     if (path === '/v' && request.method === 'GET') {
       return handleVersion(request, env, url);
+    }
+    if (path === '/usage' && request.method === 'POST') {
+      return handleUsage(request, env);
     }
     if (path.startsWith('/api/')) {
       return handleApi(request, env, path);
@@ -144,15 +148,8 @@ async function handleRegister(request, env) {
       // نفس الجهاز بيسجّل تاني — مفيش تغيير
       return json({ ok: true, approved: !!existing.enabled });
     }
-    // توكن جديد لنفس الـ id: ممكن يكون إعادة تثبيت، وممكن هجوم —
-    // نحدّث التوكن لكن نرجّع الجهاز لوضع الانتظار لحد ما الأدمن يوافق تاني
-    existing.token = token;
-    existing.enabled = false;
-    existing.name = '';
-    existing.reregisteredAt = new Date().toISOString();
-    await env.KASER_KV.put(key, JSON.stringify(existing));
-    await notifyAdmin(env, 'جهاز أعاد التثبيت ومحتاج موافقة تانية', id);
-    return json({ ok: true, approved: false });
+    // توكن مختلف لنفس الـ id: نرفض من غير تعديل KV عشان محدش يوقّف جهاز متفعّل أو يمسح اسمه
+    return json({ ok: false }, 403);
   }
   const dev = { token, name: '', enabled: false, createdAt: new Date().toISOString(), configs: [] };
   await env.KASER_KV.put(key, JSON.stringify(dev));
@@ -203,6 +200,48 @@ async function handleVersion(request, env, url) {
   if (!dev || !dev.enabled || !(await safeEqual(dev.token, token))) return json({ ok: false }, 403);
   const groups = (await env.KASER_KV.get('cfg:groups', 'json')) || {};
   return json({ ok: true, v: await configVersion(env), groups });
+}
+
+async function handleUsage(request, env) {
+  const ip = clientIp(request);
+  if (await rateLimited(env, 'usage', ip, RL_USAGE.limit, RL_USAGE.windowSec)) {
+    return json({ ok: false }, 429);
+  }
+  let body;
+  try { body = await request.json(); } catch { return json({ ok: false }, 400); }
+  if (!body || typeof body !== 'object') return json({ ok: false }, 400);
+  const id = String(body.id || '');
+  const token = String(body.token || '');
+  if (!/^[a-f0-9]{24}$/.test(id) || !/^[a-f0-9]{48}$/.test(token)) return json({ ok: false }, 403);
+  const key = `dev:${id}`;
+  const dev = await env.KASER_KV.get(key, 'json');
+  if (!dev || !dev.enabled || !(await safeEqual(dev.token, token))) return json({ ok: false }, 403);
+
+  const sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : '';
+  if (!sessionId) return json({ ok: false }, 400);
+  const config = typeof body.config === 'string' ? body.config.trim() : '';
+  const upTotal = typeof body.upTotal === 'number' && Number.isFinite(body.upTotal) && body.upTotal >= 0 ? body.upTotal : 0;
+  const downTotal = typeof body.downTotal === 'number' && Number.isFinite(body.downTotal) && body.downTotal >= 0 ? body.downTotal : 0;
+  const isFinal = body.final === true;
+
+  const sameSession = dev.lastSession && dev.lastSession.id === sessionId;
+  const deltaUp = sameSession ? Math.max(0, upTotal - (dev.lastSession.up || 0)) : upTotal;
+  const deltaDown = sameSession ? Math.max(0, downTotal - (dev.lastSession.down || 0)) : downTotal;
+  dev.usage = {
+    up: (dev.usage?.up || 0) + deltaUp,
+    down: (dev.usage?.down || 0) + deltaDown
+  };
+  dev.lastSession = {
+    id: sessionId,
+    up: upTotal,
+    down: downTotal,
+    config: config || dev.lastSession?.config || '',
+    active: !isFinal,
+    at: new Date().toISOString()
+  };
+  dev.lastSeenAt = dev.lastSession.at;
+  await env.KASER_KV.put(key, JSON.stringify(dev));
+  return json({ ok: true });
 }
 
 /* ---------------- API الأدمن ---------------- */
@@ -448,12 +487,34 @@ async function loadState() {
 
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 
+function fmtBytes(b) {
+  const n = Number(b) || 0;
+  if (n < 1024) return n + ' B';
+  const u = ['KB', 'MB', 'GB', 'TB'];
+  let v = n / 1024, i = 0;
+  while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+  return (v >= 100 ? Math.round(v) : v.toFixed(1)) + ' ' + u[i];
+}
+
 function renderDevices(devs) {
   const el = document.getElementById('devices');
   if (!devs.length) { el.innerHTML = '<div class="card sub">مفيش أجهزة لسه. أول ما حد يفتح التطبيق، المعرّف بتاعه هيظهر هنا.</div>'; return; }
   el.innerHTML = devs.map(d => {
     const badge = d.enabled ? '<span class="badge b-on">متفعّل</span>'
       : (d.name || d.approvedAt ? '<span class="badge b-off">موقوف</span>' : '<span class="badge b-wait">في الانتظار</span>');
+    const lastSeenMs = d.lastSeenAt ? Date.parse(d.lastSeenAt) : 0;
+    const online = !!(d.lastSession && d.lastSession.active && lastSeenMs && (Date.now() - lastSeenMs) <= 20 * 60 * 1000);
+    const status = online
+      ? '<span style="color:var(--green)">● متصل الآن</span>'
+      : (lastSeenMs ? '<span style="color:var(--dim)">○ غير متصل</span>' : '');
+    const cfg = d.lastSession && d.lastSession.config ? ' · ' + esc(d.lastSession.config) : '';
+    const down = (d.usage && d.usage.down) || 0;
+    const up = (d.usage && d.usage.up) || 0;
+    const lines = [];
+    if (status) lines.push(status + cfg);
+    else if (d.lastSession && d.lastSession.config) lines.push(esc(d.lastSession.config));
+    if (d.usage || d.lastSession) lines.push('↓ ' + fmtBytes(down) + ' · ↑ ' + fmtBytes(up));
+    const meta = lines.length ? '<div class="sub" style="margin:6px 0 0;font-size:12px">' + lines.join('<br>') + '</div>' : '';
     const approve = d.enabled ? '' :
       '<div class="row" style="margin-top:8px"><input type="text" id="nm-' + d.id + '" placeholder="اسم صاحب الجهاز (مثال: ماما)">' +
       '<button onclick="approve(\\'' + d.id + '\\')">تفعيل</button></div>';
@@ -468,7 +529,7 @@ function renderDevices(devs) {
       '<textarea id="cf-' + d.id + '" placeholder="سطر لكل كونفيج">' + esc((d.configs || []).join('\\n')) + '</textarea>' +
       '<div class="row" style="margin-top:6px"><button class="ghost" onclick="saveDevConfigs(\\'' + d.id + '\\')">حفظ الإضافية</button></div></details>';
     return '<div class="dev"><div class="row" style="justify-content:space-between"><b>' + esc(d.name || 'بدون اسم') + '</b>' + badge + '</div>' +
-      '<div class="id">' + d.id + '</div>' + approve + manage + extra + '</div>';
+      '<div class="id">' + d.id + '</div>' + meta + approve + manage + extra + '</div>';
   }).join('');
 }
 
