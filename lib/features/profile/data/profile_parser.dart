@@ -72,10 +72,6 @@ class ProfileParser with InfraLogger {
     'keep-top-countries',
     'keep-top-pinned',
     'keep-tags',
-    // kept from the last successful download, sent back on the next one so a refresh with nothing new
-    // costs a few hundred bytes instead of the whole config
-    'etag',
-    'last-modified',
   ];
   static const allowedProfileHeaders = [
     'profile-title',
@@ -88,6 +84,10 @@ class ProfileParser with InfraLogger {
     'extra-security',
     'fragment',
     'keep-top',
+    // kept from the last successful download, sent back on the next one so a refresh with nothing new
+    // costs a few hundred bytes instead of the whole config
+    'etag',
+    'last-modified',
   ];
 
   final DioHttpClient _httpClient;

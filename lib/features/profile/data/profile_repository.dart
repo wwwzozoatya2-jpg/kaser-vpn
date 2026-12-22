@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
@@ -120,7 +122,10 @@ class ProfileRepositoryImpl with ExceptionHandler, InfraLogger implements Profil
   TaskEither<ProfileFailure, Unit> deleteById(String id, bool isActive) {
     return TaskEither.tryCatch(() async {
       await _profileDataSource.deleteById(id, isActive);
-      await _profilePathResolver.file(id).delete();
+      final file = _profilePathResolver.file(id);
+      if (await file.exists()) await file.delete();
+      final sshFile = File('${file.path}.kaser-ssh.json');
+      if (await sshFile.exists()) await sshFile.delete();
       return unit;
     }, ProfileUnexpectedFailure.new);
   }

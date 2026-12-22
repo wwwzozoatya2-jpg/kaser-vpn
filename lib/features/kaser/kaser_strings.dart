@@ -20,8 +20,17 @@ class KaserStrings {
     required this.notResponding,
     required this.connectedFor,
     required this.familyProtection,
+    required this.familyProtectionHint,
     required this.deviceId,
+    required this.deviceIdHint,
+    required this.deviceIdShare,
+    required this.copy,
+    required this.share,
     required this.copied,
+    required this.pingLegend,
+    required this.fastest,
+    required this.newGroupHint,
+    required this.done,
     required this.connectOnBoot,
     required this.connectOnBootHint,
     required this.familyNames,
@@ -41,8 +50,17 @@ class KaserStrings {
   final String notResponding;
   final String connectedFor;
   final String familyProtection;
+  final String familyProtectionHint;
   final String deviceId;
+  final String deviceIdHint;
+  final String Function(String id) deviceIdShare;
+  final String copy;
+  final String share;
   final String copied;
+  final String pingLegend;
+  final String fastest;
+  final String newGroupHint;
+  final String done;
   final String connectOnBoot;
   final String connectOnBootHint;
   final Map<FamilyBlockLevel, String> familyNames;
@@ -51,6 +69,10 @@ class KaserStrings {
   static String _arNetworkCount(int count) => '$count شبكة';
 
   static String _enNetworkCount(int count) => count == 1 ? '1 server' : '$count servers';
+
+  static String _arDeviceIdShare(String id) => 'معرّفي في Kaser VPN:\n$id';
+
+  static String _enDeviceIdShare(String id) => 'My Kaser VPN device ID:\n$id';
 
   static const ar = KaserStrings(
     downloadNow: 'تحميل الآن',
@@ -64,8 +86,17 @@ class KaserStrings {
     notResponding: 'لا يستجيب',
     connectedFor: 'متصل منذ',
     familyProtection: 'حماية العائلة',
+    familyProtectionHint: 'حظر الإعلانات والمواقع غير اللائقة على كل أجهزة العائلة',
     deviceId: 'معرّف جهازك',
+    deviceIdHint: 'ابعت المعرّف ده للمسؤول عشان يفعّل لك الخدمة، وبعدها افتح التطبيق تاني.',
+    deviceIdShare: _arDeviceIdShare,
+    copy: 'نسخ',
+    share: 'مشاركة',
     copied: 'اتنسخ ✓',
+    pingLegend: 'الرقم من غير ~ اتقاس بطلب حقيقي جوه الاتصال. اللي جنبه ~ معناه السيرفر رد بس.',
+    fastest: '⚡ الأسرع',
+    newGroupHint: 'مجموعة جديدة (مثال: راوتر اتصالات)',
+    done: 'تم',
     connectOnBoot: 'اتصال تلقائي عند تشغيل الجهاز',
     connectOnBootHint: 'يوصل لوحده أول ما الموبايل يفتح، بدل ما تفتح التطبيق وتدوس اتصال',
     familyNames: {
@@ -95,8 +126,17 @@ class KaserStrings {
     notResponding: 'not responding',
     connectedFor: 'Connected for',
     familyProtection: 'Family protection',
+    familyProtectionHint: 'Block ads and adult sites across every family device',
     deviceId: 'Your device ID',
+    deviceIdHint: 'Send this ID to the admin to activate your access, then reopen the app.',
+    deviceIdShare: _enDeviceIdShare,
+    copy: 'Copy',
+    share: 'Share',
     copied: 'Copied ✓',
+    pingLegend: 'Numbers without ~ were measured by a real request through the config. Numbers with ~ mean only the server responded.',
+    fastest: '⚡ Fastest',
+    newGroupHint: 'New group (e.g. Home router)',
+    done: 'Done',
     connectOnBoot: 'Connect when the phone starts',
     connectOnBootHint: 'Connects by itself after a reboot, instead of opening the app and pressing connect',
     familyNames: {

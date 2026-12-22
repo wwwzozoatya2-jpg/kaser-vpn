@@ -5,6 +5,7 @@ import 'package:hiddify/core/preferences/preferences_provider.dart';
 import 'package:hiddify/features/home/widget/kaser_config_groups.dart';
 import 'package:hiddify/features/home/widget/kaser_networks_list.dart';
 import 'package:hiddify/features/kaser/kaser_device.dart';
+import 'package:hiddify/features/kaser/kaser_strings.dart';
 import 'package:hiddify/features/profile/data/profile_data_providers.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -24,17 +25,23 @@ class KaserOfflineProxyList extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final strings = KaserStrings.of(context);
     final profileId = ref.watch(activeProfileProvider.select((p) => p.value?.id));
     // A subscription refresh rewrites the config under the same id: re-read it when it lands.
     final profileStamp = ref.watch(activeProfileProvider.select((p) => p.value?.lastUpdate.millisecondsSinceEpoch));
     final prefs = ref.watch(sharedPreferencesProvider).value;
     final picked = useState<String?>(null);
     final loaded = useState(false);
-    final tab = useState('الكل');
+    final tab = useState<String?>(null);
     final groups = useValueListenable(kaserGroups);
     final panelGroups = useValueListenable(kaserPanelGroups);
     useEffect(() {
-      Future.microtask(() => kaserGroupsLoad(prefs));
+      if (prefs != null) {
+        Future.microtask(() {
+          kaserGroupsLoad(prefs);
+          kaserProbesLoad(prefs);
+        });
+      }
       return null;
     }, [prefs != null]);
     if (!loaded.value && prefs != null) {
@@ -64,12 +71,13 @@ class KaserOfflineProxyList extends HookConsumerWidget {
     if (!itemsAsync.hasData) return const Center(child: CircularProgressIndicator());
     if (items.isEmpty) return fallback;
 
+    final selectedTab = tab.value ?? strings.allServers;
     final delayOf = kaserDelays(probes, null);
     final sorted = [
       for (final item in kaserSortedByDelay(items, delayOf))
-        if (tab.value == 'الكل' || kaserTabHasTag(groups, tab.value, item.tag, display: item.display)) item,
+        if (tab.value == null || kaserTabHasTag(groups, selectedTab, item.tag, display: item.display)) item,
     ];
-    final tabs = ['الكل', for (final g in kaserGroupNames(groups, panelGroups)) '$kaserGroupPrefix$g'];
+    final tabs = [strings.allServers, for (final g in kaserGroupNames(groups, panelGroups)) '$kaserGroupPrefix$g'];
 
     final list = RefreshIndicator(
       // Pulling down re-tests the servers and asks the worker for the panel's groups in the
@@ -137,8 +145,8 @@ class KaserOfflineProxyList extends HookConsumerWidget {
                     padding: const EdgeInsets.symmetric(horizontal: 3),
                     child: ChoiceChip(
                       label: Text(t),
-                      selected: tab.value == t,
-                      onSelected: (_) => tab.value = t,
+                      selected: selectedTab == t,
+                      onSelected: (_) => tab.value = t == strings.allServers ? null : t,
                       visualDensity: VisualDensity.compact,
                     ),
                   ),

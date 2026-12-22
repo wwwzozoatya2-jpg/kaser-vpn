@@ -34,6 +34,8 @@ jobs:
       contents: write
     steps:
       - name: Check out the core
+        env:
+          COMMIT_INPUT: ${{ inputs.commit }}
         run: |
           git config --global url."https://github.com/".insteadOf "ssh://git@github.com/"
           git config --global url."https://github.com/".insteadOf "git@github.com:"

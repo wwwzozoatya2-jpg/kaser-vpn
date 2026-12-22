@@ -137,6 +137,14 @@ jobs:
             echo '::error::no Linux x64 deb collected - refusing to publish without Linux'
             exit 1
           fi
+          if ! find dist -name 'KaserVPN-Windows-Setup-x64.exe' | grep -q .; then
+            echo '::error::no Windows x64 Setup.exe collected - refusing to publish without Windows'
+            exit 1
+          fi
+          if ! find dist -name 'KaserVPN-Windows-Portable-x64.zip' | grep -q .; then
+            echo '::error::no Windows x64 Portable.zip collected - refusing to publish without Windows'
+            exit 1
+          fi
       - name: Verify APKs (signature + alignment)
         shell: bash
         run: |

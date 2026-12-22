@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
+import 'package:hiddify/features/kaser/kaser_strings.dart';
 import 'package:hiddify/utils/custom_loggers.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -147,9 +148,6 @@ Future<void> kaserPanelGroupsStore(Object? raw) async {
     for (final e in raw.entries)
       if (e.value is String && (e.value as String).isNotEmpty) e.key.toString(): e.value as String,
   };
-  // An answer with no groups is not news: it used to wipe the saved map, and the tabs with it,
-  // until the next good answer arrived.
-  if (next.isEmpty && kaserPanelGroups.value.isNotEmpty) return;
   kaserPanelGroups.value = next;
   _reportedMisses.clear();
   if (next.isNotEmpty) {
@@ -228,6 +226,7 @@ class _GroupsDialog extends HookWidget {
 
   @override
   Widget build(BuildContext context) {
+    final strings = KaserStrings.of(context);
     final groups = useValueListenable(kaserGroups);
     final controller = useTextEditingController();
 
@@ -265,14 +264,14 @@ class _GroupsDialog extends HookWidget {
               controller: controller,
               onSubmitted: (_) => add(),
               decoration: InputDecoration(
-                hintText: 'مجموعة جديدة (مثال: راوتر اتصالات)',
+                hintText: strings.newGroupHint,
                 suffixIcon: IconButton(icon: const Icon(Icons.add_rounded), onPressed: add),
               ),
             ),
           ],
         ),
       ),
-      actions: [TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('تم'))],
+      actions: [TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(strings.done))],
     );
   }
 }
