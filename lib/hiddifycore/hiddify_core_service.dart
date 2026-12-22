@@ -449,6 +449,7 @@ class HiddifyCoreService with InfraLogger {
         try {
           final res = await core.bgClient.hotReload(
             StartRequest(configPath: path, configName: name, disableMemoryLimit: disableMemoryLimit),
+            options: CallOptions(timeout: const Duration(seconds: 10)),
           );
           if (res.messageType == MessageType.EMPTY) return right(unit);
           loggy.info("hot reload not applied, restarting: ${res.messageType} ${res.message}");
@@ -669,6 +670,20 @@ class HiddifyCoreService with InfraLogger {
 
   bool get coreTransitioning => _transitions > 0;
 
+  /// How many outbound switches are currently in flight. Automated probes and panel refreshes read
+  /// this so they do not contend with a manual switch on the core.
+  int _activeSwitches = 0;
+
+  bool get isSwitchingOutbound => _activeSwitches > 0;
+
+  void beginOutboundSwitch() {
+    _activeSwitches++;
+  }
+
+  void endOutboundSwitch() {
+    if (_activeSwitches > 0) _activeSwitches--;
+  }
+
   /// Whether the core has answered once since the last start, restart or hot reload. A core that
   /// has just been restarted says "started" before its channel is usable, and a call sent in that
   /// gap is the call that fails or hangs.
@@ -707,6 +722,15 @@ class HiddifyCoreService with InfraLogger {
     }
   }
 
+  bool get _cannotRunOfflineTest =>
+      isSwitchingOutbound ||
+      coreTransitioning ||
+      _stopUnconfirmed ||
+      currentState is CoreStarting ||
+      currentState is CoreStarted ||
+      currentState is CoreWaiting ||
+      currentState is CoreNoAvailableProxies;
+
   TaskEither<String, Unit> selectOutbound(String groupTag, String outboundTag) {
     return TaskEither(() async {
       if (coreUnavailable) {
@@ -714,6 +738,8 @@ class HiddifyCoreService with InfraLogger {
         return left("the core is stopping");
       }
       loggy.debug("selecting outbound");
+      beginOutboundSwitch();
+      core.notifyManualSwitch();
       try {
         final res = await _withChannel(
           () => core.bgClient.selectOutbound(
@@ -730,6 +756,8 @@ class HiddifyCoreService with InfraLogger {
       } catch (e) {
         loggy.error("error selecting outbound: $e");
         rethrow;
+      } finally {
+        endOutboundSwitch();
       }
     });
   }
@@ -738,13 +766,18 @@ class HiddifyCoreService with InfraLogger {
   /// a few at a time, also the ones keep top left at rest.
   TaskEither<String, Unit> urlTest(String tag, {List<String> tags = const []}) {
     return TaskEither(() async {
-      if (coreUnavailable) {
+      if (coreUnavailable || isSwitchingOutbound) {
         loggy.info("not testing [$tag]: the core is not taking calls right now");
-        return left("the core is stopping");
+        return left(isSwitchingOutbound ? "the core is switching" : "the core is stopping");
       }
       loggy.debug("url test");
       try {
-        final res = await _withChannel(() => core.bgClient.urlTest(UrlTestRequest(tag: tag, tags: tags)));
+        final res = await _withChannel(
+          () => core.bgClient.urlTest(
+            UrlTestRequest(tag: tag, tags: tags),
+            options: CallOptions(timeout: const Duration(seconds: 15)),
+          ),
+        );
         if (res.code != ResponseCode.OK) return left("${res.code} ${res.message}");
 
         return right(unit);
@@ -766,14 +799,33 @@ class HiddifyCoreService with InfraLogger {
     // waits for a start, stop or restart in flight, and the app's next start waits for it. Asked in
     // the gap a restart opens it answers "service not ready", and the stop that closes it lands on
     // the core the app is bringing up.
-    if (coreTransitioning || _stopUnconfirmed || currentState is CoreStarting) {
-      loggy.info("not testing without a connection: the core is settling");
+    if (_cannotRunOfflineTest) {
+      loggy.info("not testing without a connection: the core is busy or running");
+      return const {};
+    }
+    if (!await core.isActiveFg()) {
+      loggy.info("not testing without a connection: the foreground core is not listening");
       return const {};
     }
     return _duringTransition(() => _urlTestOnAThrowawayInstance(config, tags));
   }
 
   Future<Map<String, int>> _urlTestOnAThrowawayInstance(String config, List<String> tags) async {
+    // Re-check inside the transition queue: a connection or pause may have run while waiting.
+    if (_transitions > 1 ||
+        isSwitchingOutbound ||
+        _stopUnconfirmed ||
+        currentState is CoreStarting ||
+        currentState is CoreStarted ||
+        currentState is CoreWaiting ||
+        currentState is CoreNoAvailableProxies) {
+      loggy.info("not testing without a connection: the core became busy while waiting");
+      return const {};
+    }
+    if (!await core.isActiveFg()) {
+      loggy.info("not testing without a connection: the foreground core is not listening");
+      return const {};
+    }
     final client = core.fgClient;
     final delays = <String, int>{};
     StreamSubscription<OutboundGroupList>? stream;

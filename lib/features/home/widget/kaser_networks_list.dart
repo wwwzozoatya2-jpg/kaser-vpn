@@ -673,40 +673,44 @@ class KaserNetworksList extends HookConsumerWidget with InfraLogger {
       return null;
     }, [profileId, profileStamp]);
 
-    Future<void> testNow({bool force = false}) => KaserProbe.run(
-      items,
-      minGap: force ? const Duration(seconds: 30) : const Duration(minutes: 2),
-      // connected, the core's own test is the number that counts: it dials each config the way the
-      // connection does. The probe only fills in what the core left unmeasured, and its failures (a
-      // tunnel in the way) never mark a config dead.
-      liveTest: serviceRunning
-          ? () async {
-              final group = ref.read(proxiesOverviewNotifierProvider).value;
-              if (group != null) await ref.read(proxyRepositoryProvider).urlTest(group.tag).run();
-            }
-          : null,
-      skip: serviceRunning
-          ? {if (ref.read(proxiesOverviewNotifierProvider).value?.selected case final tag?) tag}
-          : const <String>{},
-      trustFailures: !serviceRunning,
-      // offline, the core itself tests every config: the same engine that connects, so reality,
-      // vision, ws and grpc are tested too. It answers nothing when it cannot, and the probe stands
-      // in.
-      // A throwaway test is a start on the same engine, so it belongs to a connection that is down
-      // and not on its way up or down. The state is read when the test runs, not when the list was
-      // built: a timer or a resume can fire long after the connection came up, and a test started
-      // then is a start on the engine the app is already using.
-      coreTest: testConfig != null
-          ? () {
-              final status = ref.read(connectionNotifierProvider).valueOrNull;
-              final core = ref.read(hiddifyCoreServiceProvider);
-              if (core.coreTransitioning || !(status?.isDisconnected ?? false)) {
-                return Future.value(const <String, int>{});
+    Future<void> testNow({bool force = false}) {
+      if (ref.read(hiddifyCoreServiceProvider).isSwitchingOutbound) return Future.value();
+      return KaserProbe.run(
+        items,
+        minGap: force ? const Duration(seconds: 30) : const Duration(minutes: 2),
+        // connected, the core's own test is the number that counts: it dials each config the way the
+        // connection does. The probe only fills in what the core left unmeasured, and its failures (a
+        // tunnel in the way) never mark a config dead.
+        liveTest: serviceRunning
+            ? () async {
+                if (ref.read(hiddifyCoreServiceProvider).isSwitchingOutbound) return;
+                final group = ref.read(proxiesOverviewNotifierProvider).value;
+                if (group != null) await ref.read(proxyRepositoryProvider).urlTest(group.tag).run();
               }
-              return core.urlTestWithoutService(testConfig, [for (final item in items) item.tag]);
-            }
-          : null,
-    );
+            : null,
+        skip: serviceRunning
+            ? {if (ref.read(proxiesOverviewNotifierProvider).value?.selected case final tag?) tag}
+            : const <String>{},
+        trustFailures: !serviceRunning,
+        // offline, the core itself tests every config: the same engine that connects, so reality,
+        // vision, ws and grpc are tested too. It answers nothing when it cannot, and the probe stands
+        // in.
+        // A throwaway test is a start on the same engine, so it belongs to a connection that is down
+        // and not on its way up or down. The state is read when the test runs, not when the list was
+        // built: a timer or a resume can fire long after the connection came up, and a test started
+        // then is a start on the engine the app is already using.
+        coreTest: testConfig != null
+            ? () {
+                final status = ref.read(connectionNotifierProvider).valueOrNull;
+                final core = ref.read(hiddifyCoreServiceProvider);
+                if (core.isSwitchingOutbound || core.coreTransitioning || !(status?.isDisconnected ?? false)) {
+                  return Future.value(const <String, int>{});
+                }
+                return core.urlTestWithoutService(testConfig, [for (final item in items) item.tag]);
+              }
+            : null,
+      );
+    }
 
     // The list tests itself: when it shows, when the app comes back, then every three minutes while
     // the app is open, so a number is never old. Not in the background, so it costs no battery then.
@@ -773,7 +777,6 @@ class KaserNetworksList extends HookConsumerWidget with InfraLogger {
 
     Future<void> select(KaserNetworkItem item) async {
       picked.value = item.tag;
-      await prefs?.setString(_pickedTagPrefKey, item.tag);
       final group = liveGroup;
       final inGroup = group != null && group.items.any((e) => e.tag == item.tag);
       // The card answers this tap itself. Leaving the pick pending made the next update of the
@@ -781,9 +784,11 @@ class KaserNetworksList extends HookConsumerWidget with InfraLogger {
       // made with no connection is the one that waits for the next one.
       pendingPick.value = !inGroup;
       appliedFor.value = group?.tag;
-      if (inGroup) {
-        await ref.read(proxiesOverviewNotifierProvider.notifier).changeProxy(group.tag, item.tag);
-      }
+      final switchFuture = group != null && inGroup
+          ? ref.read(proxiesOverviewNotifierProvider.notifier).changeProxy(group.tag, item.tag)
+          : null;
+      await prefs?.setString(_pickedTagPrefKey, item.tag);
+      if (switchFuture != null) await switchFuture;
     }
 
     return SliverToBoxAdapter(
@@ -799,13 +804,13 @@ class KaserNetworksList extends HookConsumerWidget with InfraLogger {
               context: context,
               isScrollControlled: true,
               showDragHandle: true,
-              builder: (_) => KaserNetworkSheet(
+              builder: (sheetContext) => KaserNetworkSheet(
                 items: items,
                 selectedTag: selectedTag,
                 onOpen: () => testNow(force: true),
-                onSelect: (item) async {
-                  await select(item);
-                  if (context.mounted) Navigator.of(context).pop();
+                onSelect: (item) {
+                  if (sheetContext.mounted) Navigator.of(sheetContext).pop();
+                  unawaited(select(item));
                 },
               ),
             ),
@@ -910,10 +915,12 @@ class KaserNetworkSheet extends HookConsumerWidget {
     final throughOf = kaserThroughTags(liveGroup);
     final fastest = kaserFastest(items, delayOf, through: throughOf);
     useEffect(() {
-      onOpen?.call();
-      // Opening the sheet is the refresh he taps: the config list and the panel's groups come back
-      // in the same action, so the tabs are there when it finishes.
-      unawaited(kaserRefreshList(ref));
+      if (!ref.read(hiddifyCoreServiceProvider).isSwitchingOutbound) {
+        onOpen?.call();
+        // Opening the sheet is the refresh he taps: the config list and the panel's groups come back
+        // in the same action, so the tabs are there when it finishes.
+        unawaited(kaserRefreshList(ref));
+      }
       return null;
     }, const []);
 

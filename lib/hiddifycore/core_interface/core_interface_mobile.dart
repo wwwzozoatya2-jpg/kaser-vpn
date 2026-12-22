@@ -314,6 +314,16 @@ class CoreInterfaceMobile extends CoreInterface with InfraLogger {
   Future<bool> isActiveBg() async {
     return await isPortOpen('127.0.0.1', portBack);
   }
+
+  @override
+  void notifyManualSwitch({Duration duration = const Duration(seconds: 20)}) {
+    if (!Platform.isAndroid) return;
+    unawaited(
+      methodChannel
+          .invokeMethod<void>('notify_manual_switch', {'durationMs': duration.inMilliseconds})
+          .catchError((Object _) {}),
+    );
+  }
 }
 
 Future<bool> waitUntilPort(

@@ -72,6 +72,13 @@ class BoxService(
         var activePlatformInterface: PlatformInterface? = null
             private set
 
+        @Volatile
+        private var activeWatchdog: TunnelWatchdog? = null
+
+        fun pauseWatchdog(durationMs: Long = 20_000L) {
+            activeWatchdog?.pauseFor(durationMs)
+        }
+
         private var initializeOnce = false
         private lateinit var workingDir: File
         private fun initialize() {
@@ -278,11 +285,16 @@ class BoxService(
                     if (status.value == Status.Started) notification.show(activeProfileName, R.string.status_started)
                 }
             },
-        ).also { it.start() }
+        ).also {
+            activeWatchdog = it
+            it.start()
+        }
     }
 
     private fun stopWatchdog() {
-        watchdog?.stop()
+        val current = watchdog
+        if (current != null && activeWatchdog === current) activeWatchdog = null
+        current?.stop()
         watchdog = null
     }
 

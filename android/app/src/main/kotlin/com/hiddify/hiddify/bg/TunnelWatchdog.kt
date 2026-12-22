@@ -89,6 +89,18 @@ class TunnelWatchdog(
     @Volatile
     private var groups: OutboundGroupList? = null
 
+    /** Epoch ms until which automated probes/switches yield to an active manual switch. */
+    @Volatile
+    private var pauseUntilMs = 0L
+
+    fun pauseFor(durationMs: Long) {
+        if (durationMs <= 0L) return
+        val until = System.currentTimeMillis() + durationMs
+        if (until > pauseUntilMs) pauseUntilMs = until
+    }
+
+    private fun isPaused(): Boolean = System.currentTimeMillis() < pauseUntilMs
+
     fun start() {
         if (job != null) return
         backoff = 0
@@ -166,6 +178,8 @@ class TunnelWatchdog(
     }
 
     private suspend fun check() {
+        // Yield to a manual outbound switch so automated probes/round-trips do not collide with it.
+        if (isPaused()) return
         // No network at all: there is nothing to test and nothing to fix until it comes back.
         if (Application.connectivity.activeNetwork == null) {
             slowDown()
@@ -179,11 +193,13 @@ class TunnelWatchdog(
             return
         }
         delay(retestGap)
+        if (isPaused()) return
         val second = healthy(core, active) ?: return lostChannel()
         if (second) {
             recovered(active)
             return
         }
+        if (isPaused()) return
 
         // Dead. From here on it is a recovery, and the notification says so.
         onRecovering()
@@ -194,6 +210,7 @@ class TunnelWatchdog(
             recovered(active)
             return
         }
+        if (isPaused()) return
 
         // 2. the fastest server that still answers
         val fastest = fastestAnswering(core)
@@ -333,6 +350,7 @@ class TunnelWatchdog(
     }
 
     private suspend fun select(core: CoreClient, tag: String) {
+        if (isPaused()) return
         runCatching {
             core.SelectOutbound().executeBlocking(SelectOutboundRequest(group_tag = selectTag, outbound_tag = tag))
         }.onFailure { Log.w(TAG, "selecting $tag: ${it.message}") }
