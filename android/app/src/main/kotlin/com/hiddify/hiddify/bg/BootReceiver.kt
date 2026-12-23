@@ -9,8 +9,9 @@ import com.hiddify.hiddify.Settings
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 
 /**
@@ -21,32 +22,65 @@ import java.io.File
  * With the switch off this receiver does nothing at all: the app keeps the behaviour it had before,
  * where a reboot never started the tunnel by itself.
  *
- * The start is the same one the quick-settings tile and the shortcut use, so the core comes up with
- * no app UI in front of it. Android 12+ may refuse a foreground start from the background; that is
- * logged and swallowed, because a boot receiver has nobody to report it to.
+ * Starts the foreground service immediately during BOOT_COMPLETED (inside Android 12–16's boot
+ * exemption window) with EXTRA_WAIT_FOR_NETWORK so the service waits for internet if Wi-Fi or
+ * Ethernet is still coming up at boot instead of failing or entering long watchdog backoff.
  */
 class BootReceiver : BroadcastReceiver() {
     @OptIn(DelicateCoroutinesApi::class)
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
+        val action = intent.action
+        if (action != Intent.ACTION_BOOT_COMPLETED &&
+            action != ACTION_QUICKBOOT_POWERON &&
+            action != ACTION_HTC_QUICKBOOT_POWERON
+        ) return
         // A receiver's process is not set up by Application.onCreate alone: it says so itself.
         Application.initialize(context)
+        val appContext = context.applicationContext
+        val pending = goAsync()
         GlobalScope.launch(Dispatchers.IO) {
-            if (!Settings.connectOnBoot) return@launch
-            val config = Settings.activeConfigPath
-            if (config.isBlank() || !File(config).exists()) {
-                Log.i(TAG, "no config to connect with, leaving the tunnel off")
-                return@launch
-            }
-            Log.i(TAG, "connecting on boot, as the user asked")
-            Settings.startedByUser = true
-            withContext(Dispatchers.Main) {
-                BoxService.start(startCore = true)
+            try {
+                withTimeoutOrNull(RECEIVER_TIMEOUT_MS) {
+                    if (!Settings.connectOnBoot) return@withTimeoutOrNull
+                    val config = Settings.activeConfigPath
+                    if (config.isBlank()) {
+                        Log.i(TAG, "no config to connect with, leaving the tunnel off")
+                        return@withTimeoutOrNull
+                    }
+                    // External storage may not be mounted immediately at BOOT_COMPLETED.
+                    var exists = File(config).exists()
+                    var waitedMs = 0L
+                    while (!exists && waitedMs < STORAGE_WAIT_MS) {
+                        delay(STORAGE_POLL_MS)
+                        waitedMs += STORAGE_POLL_MS
+                        exists = File(config).exists()
+                    }
+                    if (!exists) {
+                        Log.i(TAG, "config file not available after ${waitedMs}ms, leaving the tunnel off")
+                        return@withTimeoutOrNull
+                    }
+                    Log.i(TAG, "connecting on boot ($action), as the user asked")
+                    Settings.startedByUser = true
+                    BoxService.startNow(
+                        startCore = true,
+                        waitForNetwork = true,
+                        context = appContext,
+                    )
+                } ?: Log.w(TAG, "boot receiver timed out before finishing")
+            } catch (e: Exception) {
+                Log.e(TAG, "boot receiver failed", e)
+            } finally {
+                pending.finish()
             }
         }
     }
 
     companion object {
         private const val TAG = "A/BootReceiver"
+        private const val ACTION_QUICKBOOT_POWERON = "android.intent.action.QUICKBOOT_POWERON"
+        private const val ACTION_HTC_QUICKBOOT_POWERON = "com.htc.intent.action.QUICKBOOT_POWERON"
+        private const val STORAGE_WAIT_MS = 8_000L
+        private const val STORAGE_POLL_MS = 1_000L
+        private const val RECEIVER_TIMEOUT_MS = 9_500L
     }
 }

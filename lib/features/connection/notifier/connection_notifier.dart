@@ -137,7 +137,7 @@ class ConnectionNotifier extends _$ConnectionNotifier with AppLogger {
       final tags = [for (final group in service.latest.items) for (final proxy in group.items) proxy.tag];
       if (tags.isNotEmpty) {
         try {
-          await service.urlTest('', tags: tags).run().timeout(const Duration(seconds: 15));
+          await service.urlTest('', tags: tags).run().timeout(const Duration(seconds: 60));
         } catch (e) {
           loggy.debug("url test while waiting failed: $e");
         }

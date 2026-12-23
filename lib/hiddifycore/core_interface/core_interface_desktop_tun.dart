@@ -267,6 +267,13 @@ class CoreInterfaceDesktopTun extends CoreInterfaceDesktop {
         throw const AdminPermissionRefused();
       }
       if (event.progress == EnsureAdminBgServiceProgress.ENSURE_ADMIN_BG_FAILED_OTHER) {
+        final lower = event.message.toLowerCase();
+        if (lower.contains('route') && lower.contains('file exists')) {
+          loggy.warning('TUN route conflict (another VPN/TUN interface may already be active): ${event.message}');
+          throw VpnServiceFailure(
+            'Another VPN or TUN interface is already active (route exists). Stop it (e.g. NekoRay/WireGuard) or switch to System Proxy mode.\n${event.message}',
+          );
+        }
         throw VpnServiceFailure(
           (event.message.isNotEmpty)
               ? event.message

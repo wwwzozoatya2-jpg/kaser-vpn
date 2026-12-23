@@ -63,6 +63,7 @@ class TunnelWatchdog(
 
         /** The first check waits for the tunnel to settle, so a connect is not read as a failure. */
         private const val firstCheckDelay = 45_000L
+        private const val bootRecoveryCheckDelay = 5_000L
 
         /** The core tests a proxy with a five second timeout, so a dead one has answered by then. */
         private const val settleTime = 6_000L
@@ -82,6 +83,7 @@ class TunnelWatchdog(
 
     private var job: Job? = null
     private var client: CoreClient? = null
+    @Volatile
     private var backoff = 0L
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
@@ -101,13 +103,13 @@ class TunnelWatchdog(
 
     private fun isPaused(): Boolean = System.currentTimeMillis() < pauseUntilMs
 
-    fun start() {
+    fun start(fastInitialCheck: Boolean = false) {
         if (job != null) return
         backoff = 0
         registerNetworkChanges()
         job = scope.launch {
             launch { readGroups() }
-            delay(firstCheckDelay)
+            delay(if (fastInitialCheck) bootRecoveryCheckDelay else firstCheckDelay)
             while (isActive) {
                 // a network change wakes the loop early: that is when a tunnel most often dies
                 withTimeoutOrNull(if (backoff > 0) backoff else interval()) { wake.receive() }
@@ -366,6 +368,7 @@ class TunnelWatchdog(
         if (networkCallback != null) return
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
+                backoff = 0L
                 wake.trySend(Unit)
             }
 

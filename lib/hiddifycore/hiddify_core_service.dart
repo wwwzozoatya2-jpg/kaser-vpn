@@ -771,11 +771,13 @@ class HiddifyCoreService with InfraLogger {
         return left(isSwitchingOutbound ? "the core is switching" : "the core is stopping");
       }
       loggy.debug("url test");
+      final isGroupTest = tag.isEmpty || tag == 'select' || tags.length > 1;
+      final timeout = isGroupTest ? const Duration(seconds: 60) : const Duration(seconds: 15);
       try {
         final res = await _withChannel(
           () => core.bgClient.urlTest(
             UrlTestRequest(tag: tag, tags: tags),
-            options: CallOptions(timeout: const Duration(seconds: 15)),
+            options: CallOptions(timeout: timeout),
           ),
         );
         if (res.code != ResponseCode.OK) return left("${res.code} ${res.message}");

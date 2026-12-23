@@ -8,6 +8,10 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.Uri
 import android.os.Build
 import android.os.IBinder
@@ -46,6 +50,7 @@ import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
@@ -121,19 +126,40 @@ class BoxService(
          */
         const val EXTRA_START_CORE = "com.hiddify.app.START_CORE"
 
-        /** Starts the service; [startCore] when no app UI starts the core over gRPC. */
-        fun start(startCore: Boolean) {
-            val intent = runBlocking {
-                withContext(Dispatchers.IO) {
-                    Intent(Application.application, Settings.serviceClass())
-                }
-            }.putExtra(EXTRA_START_CORE, startCore)
+        /** Extra set by BootReceiver so the service waits for internet before starting the core. */
+        const val EXTRA_WAIT_FOR_NETWORK = "com.hiddify.app.WAIT_FOR_NETWORK"
+
+        private const val BOOT_NETWORK_WAIT_MS = 90_000L
+
+        /** Builds the service intent off the main thread and starts it cleanly. */
+        suspend fun startNow(
+            startCore: Boolean,
+            waitForNetwork: Boolean = false,
+            context: Context = Application.application,
+        ) {
+            val intent = withContext(Dispatchers.IO) {
+                Intent(context, Settings.serviceClass())
+            }
+                .putExtra(EXTRA_START_CORE, startCore)
+                .putExtra(EXTRA_WAIT_FOR_NETWORK, waitForNetwork)
             // Android 12+ refuses a foreground start from the background with an exception; the
             // callers (boot receiver, tile, shortcut) have nobody to report it to.
             try {
-                ContextCompat.startForegroundService(Application.application, intent)
+                ContextCompat.startForegroundService(context, intent)
             } catch (e: Exception) {
                 Log.e(TAG, "cannot start the service", e)
+            }
+        }
+
+        /** Starts the service asynchronously without blocking the main thread. */
+        @OptIn(DelicateCoroutinesApi::class)
+        fun start(
+            startCore: Boolean,
+            waitForNetwork: Boolean = false,
+            context: Context = Application.application,
+        ) {
+            GlobalScope.launch(Dispatchers.IO) {
+                startNow(startCore = startCore, waitForNetwork = waitForNetwork, context = context)
             }
         }
 
@@ -189,7 +215,66 @@ class BoxService(
      * cancels it, and it checks for that after each call into the core, so a stop during Starting
      * no longer gets Started, a started core and a polling notification after it.
      */
-    private suspend fun startService(startCore: Boolean): StartFailure? {
+    private var bootNetworkCallback: ConnectivityManager.NetworkCallback? = null
+
+    private fun hasInternetNetwork(): Boolean {
+        val cm = Application.connectivity
+        val network = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(network) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+
+    private fun unregisterBootNetworkCallback() {
+        val callback = bootNetworkCallback ?: return
+        bootNetworkCallback = null
+        runCatching { Application.connectivity.unregisterNetworkCallback(callback) }
+    }
+
+    /**
+     * Waits briefly inside the foreground service for an internet-capable network when started
+     * at boot before Wi-Fi or Ethernet is up, avoiding offline start failures and long backoffs.
+     */
+    private suspend fun awaitInternetIfNeeded(waitForNetwork: Boolean): Boolean {
+        if (!waitForNetwork || hasInternetNetwork()) return true
+        Log.i(TAG, "waiting for internet network before starting core on boot")
+        withContext(Dispatchers.Main) {
+            notification.show(activeProfileName, R.string.status_waiting_network)
+        }
+        val ready = CompletableDeferred<Boolean>()
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                val caps = Application.connectivity.getNetworkCapabilities(network)
+                if (caps == null || caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+                    ready.complete(true)
+                }
+            }
+
+            override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+                if (networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+                    ready.complete(true)
+                }
+            }
+        }
+        val request = NetworkRequest.Builder()
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .build()
+        val registered = runCatching {
+            Application.connectivity.registerNetworkCallback(request, callback)
+            bootNetworkCallback = callback
+        }.isSuccess
+        if (!registered) return hasInternetNetwork()
+        try {
+            // Re-check after registering in case connectivity came up right before registration.
+            if (hasInternetNetwork()) return true
+            val connected = withTimeoutOrNull(BOOT_NETWORK_WAIT_MS) { ready.await() } ?: false
+            Log.i(TAG, if (connected) "network came up; starting core now" else "timed out waiting for network at boot")
+            return connected || hasInternetNetwork()
+        } finally {
+            unregisterBootNetworkCallback()
+        }
+    }
+
+    private suspend fun startService(startCore: Boolean, waitForNetwork: Boolean = false): StartFailure? {
         try {
             // Starting is set by who started this (onStartCommand, a reload), on the main thread:
             // posted from here it could land after a stop's Stopping
@@ -204,6 +289,14 @@ class BoxService(
             }
 
             activeProfileName = Settings.activeProfileName
+            val waitedForNetwork = waitForNetwork && !hasInternetNetwork()
+            if (waitForNetwork) {
+                val hasInternet = awaitInternetIfNeeded(waitForNetwork = true)
+                coroutineContext.ensureActive()
+                if (!hasInternet) {
+                    Log.w(TAG, "no internet after waiting ${BOOT_NETWORK_WAIT_MS}ms; attempting start anyway")
+                }
+            }
 
             withContext(Dispatchers.Main) {
                 notification.show(activeProfileName, R.string.status_starting)
@@ -252,7 +345,7 @@ class BoxService(
                 notification.show(activeProfileName, R.string.status_started)
             }
             notification.start(mutualTls = grpcSetupMode == 2L)
-            startWatchdog()
+            startWatchdog(fastInitialCheck = waitedForNetwork)
             return null
         } catch (e: Exception) {
             if (e is CancellationException) throw e
@@ -271,7 +364,7 @@ class BoxService(
      * the tunnel back when it stops carrying traffic. It only ever talks to the core through the
      * same gRPC server the app uses, and it never stops the service.
      */
-    private fun startWatchdog() {
+    private fun startWatchdog(fastInitialCheck: Boolean = false) {
         stopWatchdog()
         watchdog = TunnelWatchdog(
             mutualTls = grpcSetupMode == 2L,
@@ -287,7 +380,7 @@ class BoxService(
             },
         ).also {
             activeWatchdog = it
-            it.start()
+            it.start(fastInitialCheck = fastInitialCheck)
         }
     }
 
@@ -414,6 +507,7 @@ class BoxService(
      */
     private suspend fun teardown(failure: StartFailure?) = withContext(NonCancellable) {
         Settings.startedByUser = false
+        unregisterBootNetworkCallback()
         stopWatchdog()
         withContext(Dispatchers.Main) {
             if (receiverRegistered) {
@@ -483,6 +577,7 @@ class BoxService(
     @Suppress("SameReturnValue")
     internal fun onStartCommand(intent: Intent?): Int {
         val startCore = intent?.getBooleanExtra(EXTRA_START_CORE, true) ?: true
+        val waitForNetwork = intent?.getBooleanExtra(EXTRA_WAIT_FOR_NETWORK, false) ?: false
         // Already up, and in the foreground: ignore duplicate start intents.
         if (status.value == Status.Started) {
             return Service.START_NOT_STICKY
@@ -494,7 +589,10 @@ class BoxService(
         // that arrives while a stop is still closing the core used to return without it, and
         // the stop's stopSelf() then crashed the app.
         try {
-            notification.show(activeProfileName, R.string.status_starting)
+            notification.show(
+                activeProfileName,
+                if (waitForNetwork) R.string.status_waiting_network else R.string.status_starting,
+            )
         } catch (e: Exception) {
             Log.e(TAG, "cannot go to the foreground", e)
         }
@@ -510,7 +608,7 @@ class BoxService(
                     delay(200)
                     i++
                 }
-                if (status.value == Status.Stopped) start(startCore)
+                if (status.value == Status.Stopped) startNow(startCore = startCore, waitForNetwork = waitForNetwork)
             }
             return Service.START_NOT_STICKY
         }
@@ -530,7 +628,7 @@ class BoxService(
             Settings.startedByUser = true
             initialize()
             startedCore = startCore
-            startService(startCore)?.let { teardown(it) }
+            startService(startCore, waitForNetwork = waitForNetwork)?.let { teardown(it) }
         }
         return Service.START_NOT_STICKY
     }

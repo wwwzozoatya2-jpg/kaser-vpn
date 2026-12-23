@@ -6,6 +6,7 @@
     <string name="status_started">Connected</string>
     <!-- Kaser: the watchdog is bringing a dead tunnel back. -->
     <string name="status_reconnecting">Reconnecting…</string>
+    <string name="status_waiting_network">Waiting for network…</string>
     <string name="mode_vpn">VPN</string>
     <string name="mode_proxy">Proxy</string>
 </resources>

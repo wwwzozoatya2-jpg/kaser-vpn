@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:dartx/dartx.dart';
@@ -37,21 +38,52 @@ class GeneralPage extends HookConsumerWidget {
           const EnableAnalyticsPrefTile(),
           // Kaser: the device ID stays reachable here after the home card hides on activation.
           switch (ref.watch(kaserIdentityProvider)) {
-            AsyncData(:final value) => ListTile(
-              leading: const Icon(Icons.verified_user_outlined),
-              title: Text(strings.deviceId),
-              subtitle: Text(
-                KaserDeviceCard.groupedId(value.id),
-                textDirection: TextDirection.ltr,
-                style: const TextStyle(fontFamily: 'monospace', letterSpacing: 1),
-              ),
-              onTap: () {
-                Clipboard.setData(ClipboardData(text: value.id));
-                ScaffoldMessenger.of(
-                  context,
-                ).showSnackBar(SnackBar(content: Text(strings.copied), duration: const Duration(seconds: 1)));
-              },
-            ),
+            AsyncData(:final value) => () {
+              final approved = ref.watch(kaserApprovedProvider);
+              final regState = ref.watch(kaserRegStateProvider);
+              final isError = regState.status == KaserRegStatus.error;
+              final isRegistering = regState.status == KaserRegStatus.registering;
+              final statusText = kaserRegStatusText(strings, regState, approved: approved);
+              final statusColor = isError
+                  ? Theme.of(context).colorScheme.error
+                  : (approved == true ? Colors.lightGreen : Theme.of(context).colorScheme.primary);
+              return ListTile(
+                leading: Icon(isError ? Icons.error_outline_rounded : Icons.verified_user_outlined, color: isError ? statusColor : null),
+                title: Text(strings.deviceId),
+                subtitle: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      KaserDeviceCard.groupedId(value.id),
+                      textDirection: TextDirection.ltr,
+                      style: const TextStyle(fontFamily: 'monospace', letterSpacing: 1),
+                    ),
+                    Text(statusText, style: TextStyle(color: statusColor, fontSize: 12)),
+                  ],
+                ),
+                trailing: approved == true
+                    ? null
+                    : IconButton(
+                        tooltip: strings.regRetry,
+                        onPressed: isRegistering
+                            ? null
+                            : () => unawaited(() async {
+                                final ok = await kaserRegister(ref);
+                                if (ok) await kaserCheckVersion(ref);
+                              }()),
+                        icon: isRegistering
+                            ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                            : const Icon(Icons.refresh_rounded),
+                      ),
+                onTap: () {
+                  Clipboard.setData(ClipboardData(text: value.id));
+                  ScaffoldMessenger.of(
+                    context,
+                  ).showSnackBar(SnackBar(content: Text(strings.copied), duration: const Duration(seconds: 1)));
+                },
+              );
+            }(),
             _ => const SizedBox.shrink(),
           },
           SwitchListTile.adaptive(
