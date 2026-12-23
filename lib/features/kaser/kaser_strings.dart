@@ -33,6 +33,16 @@ class KaserStrings {
     required this.done,
     required this.connectOnBoot,
     required this.connectOnBootHint,
+    required this.regRegistering,
+    required this.regPending,
+    required this.regApproved,
+    required this.regRetry,
+    required this.regErrTlsClock,
+    required this.regErrOffline,
+    required this.regErrTimeout,
+    required this.regErrRateLimit,
+    required this.regErrServer,
+    required this.regErrStatus,
     required this.familyNames,
     required this.familyDescriptions,
   });
@@ -63,6 +73,16 @@ class KaserStrings {
   final String done;
   final String connectOnBoot;
   final String connectOnBootHint;
+  final String regRegistering;
+  final String regPending;
+  final String regApproved;
+  final String regRetry;
+  final String regErrTlsClock;
+  final String regErrOffline;
+  final String regErrTimeout;
+  final String regErrRateLimit;
+  final String Function(int code) regErrServer;
+  final String Function(int code) regErrStatus;
   final Map<FamilyBlockLevel, String> familyNames;
   final Map<FamilyBlockLevel, String> familyDescriptions;
 
@@ -73,6 +93,14 @@ class KaserStrings {
   static String _arDeviceIdShare(String id) => 'معرّفي في Kaser VPN:\n$id';
 
   static String _enDeviceIdShare(String id) => 'My Kaser VPN device ID:\n$id';
+
+  static String _arRegErrServer(int code) => 'خطأ في السيرفر ($code).';
+
+  static String _enRegErrServer(int code) => 'Server error ($code).';
+
+  static String _arRegErrStatus(int code) => 'فشل التسجيل (HTTP $code).';
+
+  static String _enRegErrStatus(int code) => 'Registration failed (HTTP $code).';
 
   static const ar = KaserStrings(
     downloadNow: 'تحميل الآن',
@@ -99,6 +127,16 @@ class KaserStrings {
     done: 'تم',
     connectOnBoot: 'اتصال تلقائي عند تشغيل الجهاز',
     connectOnBootHint: 'يوصل لوحده أول ما الموبايل يفتح، بدل ما تفتح التطبيق وتدوس اتصال',
+    regRegistering: 'جاري تسجيل الجهاز...',
+    regPending: 'في انتظار تفعيل المسؤول',
+    regApproved: 'مفعّل',
+    regRetry: 'إعادة محاولة التسجيل',
+    regErrTlsClock: 'فشل الاتصال الآمن (TLS). تأكد من ضبط التاريخ والوقت على الجهاز.',
+    regErrOffline: 'تعذّر الوصول للسيرفر. تأكد من الإنترنت وأعد المحاولة.',
+    regErrTimeout: 'انتهت مهلة الاتصال بالسيرفر.',
+    regErrRateLimit: 'محاولات كثيرة. انتظر قليلاً وأعد المحاولة.',
+    regErrServer: _arRegErrServer,
+    regErrStatus: _arRegErrStatus,
     familyNames: {
       FamilyBlockLevel.off: 'متوقف',
       FamilyBlockLevel.low: 'منخفض',
@@ -139,6 +177,16 @@ class KaserStrings {
     done: 'Done',
     connectOnBoot: 'Connect when the phone starts',
     connectOnBootHint: 'Connects by itself after a reboot, instead of opening the app and pressing connect',
+    regRegistering: 'Registering device...',
+    regPending: 'Waiting for admin approval',
+    regApproved: 'Approved',
+    regRetry: 'Retry registration',
+    regErrTlsClock: 'Secure connection (TLS) failed. Check the device date and time.',
+    regErrOffline: 'Could not reach the server. Check internet and retry.',
+    regErrTimeout: 'Server request timed out.',
+    regErrRateLimit: 'Too many attempts. Please wait and retry.',
+    regErrServer: _enRegErrServer,
+    regErrStatus: _enRegErrStatus,
     familyNames: {
       FamilyBlockLevel.off: 'Off',
       FamilyBlockLevel.low: 'Low',

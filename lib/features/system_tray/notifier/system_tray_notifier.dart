@@ -214,18 +214,24 @@ class SystemTrayNotifier extends _$SystemTrayNotifier with TrayListener, AppLogg
     // if (menuItem.key == 'dashboard') {
     //   await ref.read(windowNotifierProvider.notifier).open();
     // }
-    if (menuItem.key == 'dashboard') {
+    final key = menuItem.key;
+    if (key == null) return;
+    if (key == 'dashboard') {
       await ref.read(windowNotifierProvider.notifier).show();
-    } else if (menuItem.key == 'connection') {
+    } else if (key == 'connection') {
       await ref.read(connectionNotifierProvider.notifier).toggleConnection();
-    } else if (menuItem.key == 'quit') {
+    } else if (key == 'quit') {
       await ref.read(windowNotifierProvider.notifier).exit();
-    } else if (menuItem.key == 'lanSharing') {
+    } else if (key == 'lanSharing') {
       final sharing = ref.read(ConfigOptions.allowConnectionFromLan);
       loggy.debug("sharing on the local network: [${!sharing}]");
       await ref.read(ConfigOptions.allowConnectionFromLan.notifier).update(!sharing);
     } else {
-      final newMode = ServiceMode.values.byName(menuItem.key!);
+      final newMode = ServiceMode.values.asNameMap()[key];
+      if (newMode == null) {
+        loggy.warning("ignoring unknown tray menu key: [$key]");
+        return;
+      }
       loggy.debug("switching service mode: [$newMode]");
       await ref.read(ConfigOptions.serviceMode.notifier).update(newMode);
     }

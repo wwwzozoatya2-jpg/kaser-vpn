@@ -28,12 +28,64 @@ const _kIdKey = 'kaser_device_id';
 const _kTokenKey = 'kaser_device_token';
 const _kVersionKey = 'kaser_cfg_version';
 const _kApprovedKey = 'kaser_device_approved';
+const _kRegisteredKey = 'kaser_device_registered';
 
 /// How often the app asks the worker whether the configs changed while it runs.
 const kKaserVersionPoll = Duration(minutes: 20);
 
-Dio _kaserDio() =>
-    Dio(BaseOptions(connectTimeout: const Duration(seconds: 8), receiveTimeout: const Duration(seconds: 8)));
+/// Automatic retry delays when device registration fails.
+const kKaserRegisterBackoffs = [
+  Duration(seconds: 5),
+  Duration(seconds: 15),
+  Duration(seconds: 45),
+  Duration(seconds: 120),
+];
+
+enum KaserRegStatus { idle, registering, pending, approved, error }
+
+enum KaserRegErrorKind { tlsClock, offline, timeout, rateLimit, server, http, unknown }
+
+class KaserRegState {
+  const KaserRegState({required this.status, this.errorKind, this.statusCode});
+
+  final KaserRegStatus status;
+  final KaserRegErrorKind? errorKind;
+  final int? statusCode;
+
+  const KaserRegState.idle() : this(status: KaserRegStatus.idle);
+  const KaserRegState.registering() : this(status: KaserRegStatus.registering);
+  const KaserRegState.pending() : this(status: KaserRegStatus.pending);
+  const KaserRegState.approved() : this(status: KaserRegStatus.approved);
+  const KaserRegState.error(KaserRegErrorKind kind, {int? statusCode})
+      : this(status: KaserRegStatus.error, errorKind: kind, statusCode: statusCode);
+}
+
+String kaserRegStatusText(KaserStrings strings, KaserRegState state, {bool? approved}) {
+  if (approved == true || state.status == KaserRegStatus.approved) return strings.regApproved;
+  return switch (state.status) {
+    KaserRegStatus.registering => strings.regRegistering,
+    KaserRegStatus.pending => strings.regPending,
+    KaserRegStatus.approved => strings.regApproved,
+    KaserRegStatus.error => switch (state.errorKind ?? KaserRegErrorKind.unknown) {
+      KaserRegErrorKind.tlsClock => strings.regErrTlsClock,
+      KaserRegErrorKind.offline => strings.regErrOffline,
+      KaserRegErrorKind.timeout => strings.regErrTimeout,
+      KaserRegErrorKind.rateLimit => strings.regErrRateLimit,
+      KaserRegErrorKind.server => strings.regErrServer(state.statusCode ?? 500),
+      KaserRegErrorKind.http => strings.regErrStatus(state.statusCode ?? 0),
+      KaserRegErrorKind.unknown => strings.regErrOffline,
+    },
+    KaserRegStatus.idle => strings.regPending,
+  };
+}
+
+Dio _kaserDio() => Dio(
+  BaseOptions(
+    connectTimeout: const Duration(seconds: 15),
+    sendTimeout: const Duration(seconds: 15),
+    receiveTimeout: const Duration(seconds: 15),
+  ),
+);
 
 String _randomHex(int bytes) {
   final rng = Random.secure();
@@ -66,33 +118,122 @@ String kaserSubUrl(KaserIdentity identity) => '$kKaserWorkerBase/sub?id=${identi
 /// external config, so the card has no business coming back.
 final kaserApprovedProvider = StateProvider<bool?>((ref) => null);
 
+/// True once the stored approval flag has been read from SharedPreferences.
+final kaserApprovedLoadedProvider = StateProvider<bool>((ref) => false);
+
+/// Current enrollment status against `/register` and `/v`, surfaced in Home and Settings.
+final kaserRegStateProvider = StateProvider<KaserRegState>((ref) => const KaserRegState.idle());
+
+bool _kaserRegisterInFlight = false;
+
 /// Reads the last known answer from the device.
 Future<void> kaserLoadApproved(WidgetRef ref) async {
   final prefs = await SharedPreferences.getInstance();
-  ref.read(kaserApprovedProvider.notifier).state = prefs.getBool(_kApprovedKey);
+  final stored = prefs.getBool(_kApprovedKey);
+  ref.read(kaserApprovedProvider.notifier).state = stored;
+  if (stored == true) {
+    ref.read(kaserRegStateProvider.notifier).state = const KaserRegState.approved();
+  } else if (prefs.getBool(_kRegisteredKey) == true &&
+      ref.read(kaserRegStateProvider).status == KaserRegStatus.idle) {
+    ref.read(kaserRegStateProvider.notifier).state = const KaserRegState.pending();
+  }
+  ref.read(kaserApprovedLoadedProvider.notifier).state = true;
 }
 
 Future<void> _kaserSetApproved(WidgetRef ref, bool value) async {
   final prefs = await SharedPreferences.getInstance();
   await prefs.setBool(_kApprovedKey, value);
   ref.read(kaserApprovedProvider.notifier).state = value;
+  ref.read(kaserApprovedLoadedProvider.notifier).state = true;
+  if (value) {
+    await prefs.setBool(_kRegisteredKey, true);
+    ref.read(kaserRegStateProvider.notifier).state = const KaserRegState.approved();
+  }
 }
 
 /// The worker answers an unapproved device with 403, and says so in the body.
 bool _kaserUnapproved(Object error) => error is DioException && error.response?.statusCode == 403;
 
-/// Registers the device with the worker (idempotent) and makes sure the built-in
-/// Kaser profile exists and is refreshed. Failures are swallowed: the last good
-/// config stays, and the next launch tries again.
+bool _looksLikeTlsError(Object? error) {
+  final text = error?.toString().toLowerCase() ?? '';
+  return text.contains('handshakeexception') ||
+      text.contains('certificate_verify_failed') ||
+      text.contains('tlsexception') ||
+      text.contains('bad certificate') ||
+      text.contains('certificate') ||
+      text.contains('not yet valid') ||
+      text.contains('expired');
+}
+
+KaserRegState _classifyDioError(DioException error) {
+  final code = error.response?.statusCode;
+  if (code == 429) return const KaserRegState.error(KaserRegErrorKind.rateLimit, statusCode: 429);
+  if (code != null && code >= 500) return KaserRegState.error(KaserRegErrorKind.server, statusCode: code);
+  if (code != null) return KaserRegState.error(KaserRegErrorKind.http, statusCode: code);
+  if (error.type == DioExceptionType.connectionTimeout ||
+      error.type == DioExceptionType.sendTimeout ||
+      error.type == DioExceptionType.receiveTimeout) {
+    return const KaserRegState.error(KaserRegErrorKind.timeout);
+  }
+  if (error.type == DioExceptionType.badCertificate ||
+      _looksLikeTlsError(error.error) ||
+      _looksLikeTlsError(error.message)) {
+    return const KaserRegState.error(KaserRegErrorKind.tlsClock);
+  }
+  return const KaserRegState.error(KaserRegErrorKind.offline);
+}
+
+/// Explicitly registers the device with the worker and updates [kaserRegStateProvider].
+/// Returns true when the server confirmed registration (HTTP 200 with ok=true).
+Future<bool> kaserRegister(WidgetRef ref) async {
+  if (_kaserRegisterInFlight) return false;
+  _kaserRegisterInFlight = true;
+  ref.read(kaserRegStateProvider.notifier).state = const KaserRegState.registering();
+  try {
+    final identity = await ref.read(kaserIdentityProvider.future);
+    final res = await _kaserDio().post<Map<String, dynamic>>(
+      '$kKaserWorkerBase/register',
+      data: {'id': identity.id, 'token': identity.token},
+    );
+    final data = res.data;
+    if (res.statusCode == 200 && data != null && data['ok'] == true) {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_kRegisteredKey, true);
+      if (data['approved'] == true) {
+        await _kaserSetApproved(ref, true);
+      } else {
+        await _kaserSetApproved(ref, false);
+        ref.read(kaserRegStateProvider.notifier).state = const KaserRegState.pending();
+      }
+      return true;
+    }
+    ref.read(kaserRegStateProvider.notifier).state = KaserRegState.error(
+      KaserRegErrorKind.http,
+      statusCode: res.statusCode,
+    );
+    return false;
+  } on DioException catch (e) {
+    ref.read(kaserRegStateProvider.notifier).state = _classifyDioError(e);
+    return false;
+  } catch (e) {
+    ref.read(kaserRegStateProvider.notifier).state = _looksLikeTlsError(e)
+        ? const KaserRegState.error(KaserRegErrorKind.tlsClock)
+        : const KaserRegState.error(KaserRegErrorKind.offline);
+    return false;
+  } finally {
+    _kaserRegisterInFlight = false;
+  }
+}
+
+/// Registers the device with the worker (idempotent, awaited with visible status) and makes sure
+/// the built-in Kaser profile exists and is refreshed.
 Future<void> kaserEnsureSetup(WidgetRef ref) async {
   try {
     final identity = await ref.read(kaserIdentityProvider.future);
-    // enrollment: fire-and-forget, no secrets beyond the device's own id+token
-    unawaited(
-      Dio(BaseOptions(connectTimeout: const Duration(seconds: 8), receiveTimeout: const Duration(seconds: 8)))
-          .post('$kKaserWorkerBase/register', data: {'id': identity.id, 'token': identity.token})
-          .catchError((_) => Response(requestOptions: RequestOptions())),
-    );
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getBool(_kRegisteredKey) != true) {
+      await kaserRegister(ref);
+    }
 
     // The version answer is the cheap call, and it carries the group map: ask it before
     // anything downloads, so a device that is already set up never re-downloads on a launch,
@@ -103,7 +244,7 @@ Future<void> kaserEnsureSetup(WidgetRef ref) async {
     final active = await ref.read(activeProfileProvider.future);
     if (active == null) await _kaserRefresh(ref, identity);
   } catch (_) {
-    // offline or worker unreachable — the last good config stays
+    // offline or worker unreachable — state is surfaced via kaserRegStateProvider
   }
 }
 
@@ -184,9 +325,26 @@ Future<void> kaserCheckVersion(WidgetRef ref) async {
       if (await _kaserRefresh(ref, identity)) await prefs.setInt(_kVersionKey, v);
     }
   } catch (e) {
-    // offline — next poll tries again; a 403 means the admin revoked this device, so the
-    // card comes back and he can send the ID again
-    if (_kaserUnapproved(e)) await _kaserSetApproved(ref, false);
+    // A 403 means the admin revoked or has not approved this device yet.
+    if (_kaserUnapproved(e)) {
+      await _kaserSetApproved(ref, false);
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool(_kRegisteredKey) != true) {
+        await kaserRegister(ref);
+      } else {
+        ref.read(kaserRegStateProvider.notifier).state = const KaserRegState.pending();
+      }
+      return;
+    }
+    // If registration never succeeded yet, surface the failure and let retries re-run /register.
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getBool(_kRegisteredKey) != true) {
+      ref.read(kaserRegStateProvider.notifier).state = e is DioException
+          ? _classifyDioError(e)
+          : (_looksLikeTlsError(e)
+                ? const KaserRegState.error(KaserRegErrorKind.tlsClock)
+                : const KaserRegState.error(KaserRegErrorKind.offline));
+    }
   }
 }
 
@@ -211,14 +369,24 @@ class KaserDeviceCard extends HookConsumerWidget {
 
     useEffect(() {
       final ref2 = ref;
-      Future.microtask(() => kaserLoadApproved(ref2));
-      Future.microtask(() => kaserEnsureSetup(ref2));
+      Future.microtask(() async {
+        await kaserLoadApproved(ref2);
+        await kaserEnsureSetup(ref2);
+      });
       // fast propagation: re-check the config version while the app runs and every
       // time it comes back to the foreground; the download only happens on a change
       final timer = Timer.periodic(kKaserVersionPoll, (_) => kaserCheckVersion(ref2));
       final lifecycle = AppLifecycleListener(
         onStateChange: (state) {
-          if (state == AppLifecycleState.resumed) kaserCheckVersion(ref2);
+          if (state == AppLifecycleState.resumed) {
+            unawaited(() async {
+              final prefs = await SharedPreferences.getInstance();
+              if (prefs.getBool(_kRegisteredKey) != true) {
+                await kaserRegister(ref2);
+              }
+              await kaserCheckVersion(ref2);
+            }());
+          }
         },
       );
       return () {
@@ -228,18 +396,134 @@ class KaserDeviceCard extends HookConsumerWidget {
     }, const []);
 
     // Approved: clean home, no card, whatever profile he runs. The hooks above already ran,
-    // so enrollment and version polling keep working while nothing is rendered. Unknown
-    // until the stored answer is read: render nothing rather than flash the card at a
-    // device that is already approved.
+    // so enrollment and version polling keep working while nothing is rendered. Wait until the
+    // stored approval flag is read so already-approved devices do not flash the card on startup.
     final approved = ref.watch(kaserApprovedProvider);
-    // A device the panel has not approved yet has nothing to download, so it is waiting on a
-    // person: ask often enough that approving him shows up on its own, without a restart.
+    final loaded = ref.watch(kaserApprovedLoadedProvider);
+    final regState = ref.watch(kaserRegStateProvider);
+    final retryAttempt = useRef(0);
+
+    useEffect(() {
+      if (approved == true ||
+          regState.status == KaserRegStatus.pending ||
+          regState.status == KaserRegStatus.approved) {
+        retryAttempt.value = 0;
+        return null;
+      }
+      if (regState.status != KaserRegStatus.error) return null;
+      final index = min(retryAttempt.value, kKaserRegisterBackoffs.length - 1);
+      final delay = kKaserRegisterBackoffs[index];
+      retryAttempt.value = min(retryAttempt.value + 1, kKaserRegisterBackoffs.length - 1);
+      final timer = Timer(delay, () => kaserRegister(ref));
+      return timer.cancel;
+    }, [regState.status, approved == true]);
+
+    // A device pending approval has nothing to download yet: poll often enough that approving
+    // it shows up on its own, without a restart.
     useEffect(() {
       if (approved != false) return null;
       final timer = Timer.periodic(const Duration(seconds: 20), (_) => kaserCheckVersion(ref));
       return timer.cancel;
     }, [approved == false]);
-    if (approved != false) return const SizedBox.shrink();
+
+    if (!loaded || approved == true) return const SizedBox.shrink();
+
+    final isError = regState.status == KaserRegStatus.error;
+    final isRegistering = regState.status == KaserRegStatus.registering;
+    final statusColor = isError ? theme.colorScheme.error : theme.colorScheme.primary;
+    final statusText = kaserRegStatusText(strings, regState, approved: approved);
+    final compact = MediaQuery.sizeOf(context).height < 550;
+
+    VoidCallback? copyAction = switch (identity) {
+      AsyncData(:final value) => () {
+        Clipboard.setData(ClipboardData(text: value.id));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(strings.copied), duration: const Duration(seconds: 1)),
+        );
+      },
+      _ => null,
+    };
+    VoidCallback? shareAction = switch (identity) {
+      AsyncData(:final value) => () => Share.share(strings.deviceIdShare(value.id)),
+      _ => null,
+    };
+    void retryAction() {
+      retryAttempt.value = 0;
+      unawaited(() async {
+        final ok = await kaserRegister(ref);
+        if (ok) await kaserCheckVersion(ref);
+      }());
+    }
+
+    if (compact) {
+      return Card(
+        margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(
+            children: [
+              Icon(
+                isError ? Icons.error_outline_rounded : Icons.verified_user_rounded,
+                color: statusColor,
+                size: 18,
+              ),
+              const Gap(8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        Text(strings.deviceId, style: theme.textTheme.labelLarge),
+                        const Gap(8),
+                        if (identity case AsyncData(:final value))
+                          Flexible(
+                            child: SelectableText(
+                              groupedId(value.id),
+                              textDirection: TextDirection.ltr,
+                              maxLines: 1,
+                              style: theme.textTheme.labelMedium?.copyWith(fontFamily: 'monospace', letterSpacing: 0.6),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const Gap(2),
+                    Text(
+                      statusText,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelSmall?.copyWith(color: statusColor),
+                    ),
+                  ],
+                ),
+              ),
+              const Gap(8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                children: [
+                  FilledButton.tonalIcon(
+                    onPressed: copyAction,
+                    style: FilledButton.styleFrom(visualDensity: VisualDensity.compact),
+                    icon: const Icon(Icons.copy_rounded, size: 16),
+                    label: Text(strings.copy),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: isRegistering ? null : retryAction,
+                    style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
+                    icon: isRegistering
+                        ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                        : const Icon(Icons.refresh_rounded, size: 16),
+                    label: Text(strings.regRetry),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+    }
 
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -251,7 +535,11 @@ class KaserDeviceCard extends HookConsumerWidget {
           children: [
             Row(
               children: [
-                Icon(Icons.verified_user_rounded, color: theme.colorScheme.primary, size: 20),
+                Icon(
+                  isError ? Icons.error_outline_rounded : Icons.verified_user_rounded,
+                  color: statusColor,
+                  size: 20,
+                ),
                 const Gap(8),
                 Text(strings.deviceId, style: theme.textTheme.titleMedium),
                 const Spacer(),
@@ -275,6 +563,21 @@ class KaserDeviceCard extends HookConsumerWidget {
               _ => const Center(child: SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2))),
             },
             const Gap(8),
+            Row(
+              children: [
+                if (isRegistering) ...[
+                  const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+                  const Gap(8),
+                ],
+                Expanded(
+                  child: Text(
+                    statusText,
+                    style: theme.textTheme.bodySmall?.copyWith(color: statusColor, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ],
+            ),
+            const Gap(4),
             Text(
               strings.deviceIdHint,
               style: theme.textTheme.bodySmall,
@@ -284,14 +587,7 @@ class KaserDeviceCard extends HookConsumerWidget {
               children: [
                 Expanded(
                   child: FilledButton.tonalIcon(
-                    onPressed: switch (identity) {
-                      AsyncData(:final value) => () {
-                          Clipboard.setData(ClipboardData(text: value.id));
-                          ScaffoldMessenger.of(context)
-                              .showSnackBar(SnackBar(content: Text(strings.copied), duration: const Duration(seconds: 1)));
-                        },
-                      _ => null,
-                    },
+                    onPressed: copyAction,
                     icon: const Icon(Icons.copy_rounded, size: 18),
                     label: Text(strings.copy),
                   ),
@@ -299,15 +595,20 @@ class KaserDeviceCard extends HookConsumerWidget {
                 const Gap(8),
                 Expanded(
                   child: FilledButton.tonalIcon(
-                    onPressed: switch (identity) {
-                      AsyncData(:final value) => () => Share.share(strings.deviceIdShare(value.id)),
-                      _ => null,
-                    },
+                    onPressed: shareAction,
                     icon: const Icon(Icons.share_rounded, size: 18),
                     label: Text(strings.share),
                   ),
                 ),
               ],
+            ),
+            const Gap(8),
+            OutlinedButton.icon(
+              onPressed: isRegistering ? null : retryAction,
+              icon: isRegistering
+                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.refresh_rounded, size: 18),
+              label: Text(strings.regRetry),
             ),
           ],
         ),

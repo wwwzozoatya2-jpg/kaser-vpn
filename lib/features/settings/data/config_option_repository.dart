@@ -81,7 +81,7 @@ abstract class ConfigOptions {
 
   static final remoteDnsAddress = PreferencesNotifier.create<String, String>(
     "remote-dns-address",
-    "tcp://8.8.8.8",
+    PlatformUtils.isLinux ? "https://1.1.1.1/dns-query" : "tcp://8.8.8.8",
     possibleValues: List.of([
       "local",
       // "udp://223.5.5.5",
@@ -159,14 +159,14 @@ abstract class ConfigOptions {
 
   static final tunImplementation = PreferencesNotifier.create<TunImplementation, String>(
     "tun-implementation",
-    TunImplementation.sing15,
+    PlatformUtils.isLinux ? TunImplementation.gvisor : TunImplementation.sing15,
     mapFrom: TunImplementation.values.byName,
     mapTo: (value) => value.name,
   );
 
   static final mtu = PreferencesNotifier.create<int, int>("mtu", 9000);
 
-  static final strictRoute = PreferencesNotifier.create<bool, bool>("strict-route", true);
+  static final strictRoute = PreferencesNotifier.create<bool, bool>("strict-route", !PlatformUtils.isLinux);
 
   static final connectionTestUrl = PreferencesNotifier.create<String, String>(
     "connection-test-url",
@@ -241,7 +241,7 @@ abstract class ConfigOptions {
   /// tab still does.
   static final hideLocalProxyOnPick = PreferencesNotifier.create<bool, bool>("hide-local-proxy-on-pick", false);
 
-  static final enableFakeDns = PreferencesNotifier.create<bool, bool>("enable-fake-dns", false);
+  static final enableFakeDns = PreferencesNotifier.create<bool, bool>("enable-fake-dns", PlatformUtils.isLinux);
 
   // static final enableDnsRouting = PreferencesNotifier.create<bool, bool>("enable-dns-routing", true);
 
