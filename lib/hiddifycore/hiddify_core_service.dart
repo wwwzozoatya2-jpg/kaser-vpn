@@ -655,7 +655,7 @@ class HiddifyCoreService with InfraLogger {
       _answeredSinceStart = true;
       return answer;
     } catch (error) {
-      if (!isCoreGoneError(error)) rethrow;
+      if (!isCoreGoneError(error) || coreUnavailable) rethrow;
       _channelDead = true;
       loggy.warning('the core channel went away; rebuilding it and trying once more: $error');
       if (!await _rebuildChannel()) rethrow;
@@ -784,6 +784,10 @@ class HiddifyCoreService with InfraLogger {
 
         return right(unit);
       } catch (e) {
+        if (isCoreGoneError(e)) {
+          loggy.debug("url test aborted because the core is stopping or gone: $e");
+          return left("the core is stopping");
+        }
         loggy.error("error in url test: $e");
         rethrow;
       }

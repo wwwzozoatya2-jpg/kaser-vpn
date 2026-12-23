@@ -34,9 +34,16 @@ class CoreInterfaceDesktopTun extends CoreInterfaceDesktop {
   }
 
   static const _servicePort = 18020;
+  static const _serviceProbeInterval = Duration(seconds: 2);
+  static const _serviceProbeTimeout = Duration(seconds: 5);
+  static const _serviceStartupGrace = Duration(seconds: 6);
+  static const _maxServiceMisses = 4;
   final _status = BehaviorSubject<CoreStatus>.seeded(const CoreStatus.stopped());
   final _clientChanges = StreamController<void>.broadcast();
   ClientChannel? _serviceChannel;
+  // Dedicated lightweight channel for status() probes so a stalled streaming bgClient channel
+  // never triggers a false-positive VPN teardown.
+  ClientChannel? _serviceProbeChannel;
   Directory? _workingDirectory;
   SingboxConfigOption? _options;
   bool _usingAdminBg = false;
@@ -49,6 +56,7 @@ class CoreInterfaceDesktopTun extends CoreInterfaceDesktop {
   // the AppImage's VPN service, started through pkexec once and kept until the app exits
   AppImageService? _appImageService;
   // checks, while a VPN runs in the service, that the service and its engine still run
+  Timer? _serviceWatchStartTimer;
   Timer? _serviceWatch;
   int _serviceMisses = 0;
   bool _checkingService = false;
@@ -334,54 +342,98 @@ class CoreInterfaceDesktopTun extends CoreInterfaceDesktop {
     await _attachService(AppImageService.port, service.secret, options);
   }
 
+  ClientChannel _createServiceChannel(int port) {
+    return ClientChannel(
+      '127.0.0.1',
+      port: port,
+      options: const ChannelOptions(credentials: ChannelCredentials.insecure()),
+    );
+  }
+
+  void _replaceServiceProbeChannel() {
+    final old = _serviceProbeChannel;
+    _serviceProbeChannel = _createServiceChannel(_servicePortInUse);
+    if (old != null) unawaited(old.shutdown().catchError((_) {}));
+  }
+
+  void _closeServiceProbeChannel() {
+    final old = _serviceProbeChannel;
+    _serviceProbeChannel = null;
+    if (old != null) unawaited(old.shutdown().catchError((_) {}));
+  }
+
+  Future<AdminBgResponse> _callServiceStatus(ClientChannel channel) async {
+    final call = HiddifyAdminBGClient(
+      channel,
+      options: CallOptions(metadata: {'x-hiddify-secret': _secret}, timeout: _serviceProbeTimeout),
+    ).status(Empty());
+    try {
+      return await call.timeout(_serviceProbeTimeout);
+    } on TimeoutException {
+      unawaited(call.cancel().catchError((_) {}));
+      rethrow;
+    }
+  }
+
   /// Points the background client at a running VPN service, and hands its system proxy to this
   /// app's core.
   Future<void> _attachService(int port, String secret, SingboxConfigOption options) async {
     _secret = secret;
     _servicePortInUse = port;
     final old = _serviceChannel;
-    _serviceChannel = ClientChannel(
-      '127.0.0.1',
-      port: port,
-      options: const ChannelOptions(credentials: ChannelCredentials.insecure()),
-    );
+    final oldProbe = _serviceProbeChannel;
+    _serviceChannel = _createServiceChannel(port);
+    _serviceProbeChannel = _createServiceChannel(port);
     bgClient = CoreClient(_serviceChannel!, options: CallOptions(metadata: {'x-hiddify-secret': _secret}));
-    if (old != null) unawaited(old.shutdown());
+    if (old != null) unawaited(old.shutdown().catchError((_) {}));
+    if (oldProbe != null) unawaited(oldProbe.shutdown().catchError((_) {}));
     _usingAdminBg = true;
     _clientChanges.add(null);
     await _applyServiceSystemProxy(options);
   }
 
   /// The service may die while its VPN runs (a crash, killed, the AppImage's root copy ended): the
-  /// app would show it connected with no VPN at all. Its status is asked every few seconds.
+  /// app would show it connected with no VPN at all. Its status is asked every few seconds after a
+  /// brief startup grace period.
   void _watchService() {
-    _serviceWatch?.cancel();
+    _unwatchService();
     _serviceMisses = 0;
-    _serviceWatch = Timer.periodic(const Duration(seconds: 2), (_) => unawaited(_checkService()));
+    _serviceWatchStartTimer = Timer(_serviceStartupGrace, () {
+      _serviceWatchStartTimer = null;
+      if (!_usingAdminBg || _status.value is! CoreStarted) return;
+      _serviceWatch = Timer.periodic(_serviceProbeInterval, (_) => unawaited(_checkService()));
+    });
   }
 
   void _unwatchService() {
+    _serviceWatchStartTimer?.cancel();
+    _serviceWatchStartTimer = null;
     _serviceWatch?.cancel();
     _serviceWatch = null;
   }
 
   Future<void> _checkService() async {
-    final channel = _serviceChannel;
+    final channel = _serviceProbeChannel;
     if (_checkingService || channel == null || !_usingAdminBg || _status.value is! CoreStarted) return;
     _checkingService = true;
     try {
-      final status = await HiddifyAdminBGClient(
-        channel,
-        options: CallOptions(metadata: {'x-hiddify-secret': _secret}),
-      ).status(Empty()).timeout(const Duration(seconds: 5));
+      final status = await _callServiceStatus(channel);
+      if (!identical(_serviceProbeChannel, channel) || !_usingAdminBg || _status.value is! CoreStarted) return;
       _serviceMisses = 0;
       // the service answers without an engine: it was restarted (systemd, Windows), and took the
       // VPN down with the process
       if (status.message == 'stopped') await _serviceLost('The VPN service restarted, and the VPN stopped with it.');
     } catch (error) {
-      // the service answers its status at once, even during a reload: two misses in a row is a
-      // service that is gone, or hung with its engine maybe still routing, which is stopped
-      if (++_serviceMisses >= 2) await _serviceLost('The VPN service stopped unexpectedly.', stopEngine: true);
+      // Ignore failures from a probe that became stale after stop/reconnect/channel replacement.
+      if (!identical(_serviceProbeChannel, channel) || !_usingAdminBg || _status.value is! CoreStarted) return;
+      _serviceMisses++;
+      loggy.warning('service status check failed ($_serviceMisses): $error');
+      // Recreate the probe channel on transient misses before ever tearing down a healthy VPN.
+      if (_serviceMisses >= _maxServiceMisses) {
+        await _serviceLost('The VPN service stopped unexpectedly.', stopEngine: true);
+      } else {
+        _replaceServiceProbeChannel();
+      }
     } finally {
       _checkingService = false;
     }
@@ -398,6 +450,7 @@ class CoreInterfaceDesktopTun extends CoreInterfaceDesktop {
     _unwatchService();
     final lost = _serviceChannel;
     _serviceChannel = null;
+    _closeServiceProbeChannel();
     _usingAdminBg = false;
     _useBgClient(fgClient);
     await _restoreServiceSystemProxy();
@@ -432,12 +485,9 @@ class CoreInterfaceDesktopTun extends CoreInterfaceDesktop {
   /// proxy mode, or a profile's own proxy inbound beside the TUN. This app's core, which runs as the
   /// user, points the system proxy there, and restores it on disconnect or when it exits.
   Future<void> _applyServiceSystemProxy(SingboxConfigOption options) async {
-    final channel = _serviceChannel;
+    final channel = _serviceProbeChannel ?? _serviceChannel;
     if (channel == null) return;
-    final status = await HiddifyAdminBGClient(
-      channel,
-      options: CallOptions(metadata: {'x-hiddify-secret': _secret}),
-    ).status(Empty()).timeout(const Duration(seconds: 5));
+    final status = await _callServiceStatus(channel);
     if (status.systemProxy.isEmpty) {
       await _restoreServiceSystemProxy();
       return;
@@ -532,9 +582,11 @@ class CoreInterfaceDesktopTun extends CoreInterfaceDesktop {
 
   /// Tears down a partial VPN connect so the UI never stays Connected/Starting.
   Future<void> _abandonVpnStart(Object error) async {
+    _unwatchService();
     await _restoreServiceSystemProxy();
     final failedChannel = _serviceChannel;
     _serviceChannel = null;
+    _closeServiceProbeChannel();
     _usingAdminBg = false;
     _useBgClient(fgClient);
     try {
@@ -596,10 +648,12 @@ class CoreInterfaceDesktopTun extends CoreInterfaceDesktop {
   @override
   Future<bool> stop() async {
     _status.add(const CoreStatus.stopping());
+    _unwatchService();
     final wasAdminBg = _usingAdminBg;
     await _restoreServiceSystemProxy();
     final old = _serviceChannel;
     _serviceChannel = null;
+    _closeServiceProbeChannel();
     _usingAdminBg = false;
     useAdminBgService = false;
     wrapAdminElevation = null;
@@ -624,7 +678,10 @@ class CoreInterfaceDesktopTun extends CoreInterfaceDesktop {
     final engine = engineClient;
     try {
       // Bounded: a stalled channel must fail the stop, not leave the next connect stuck on connecting.
-      _checkResponse(await (engine ?? fgClient).stop(Empty()).timeout(const Duration(seconds: 5)), allowStopped: true);
+      _checkResponse(
+        await (engine ?? fgClient).stop(Empty()).timeout(const Duration(seconds: 12)),
+        allowStopped: true,
+      );
     } catch (error) {
       loggy.warning('stopping the core failed: $error');
     }
@@ -659,6 +716,8 @@ class CoreInterfaceDesktopTun extends CoreInterfaceDesktop {
 
   @override
   Future<void> shutdown() async {
+    _unwatchService();
+    _closeServiceProbeChannel();
     // the AppImage's root service stops its engine and exits with the app; asked first, so it is
     // done before the image's files go away with the app
     final service = _appImageService;
@@ -673,6 +732,9 @@ class CoreInterfaceDesktopTun extends CoreInterfaceDesktop {
   @override
   Future<void> dispose() async {
     _unwatchService();
+    final probe = _serviceProbeChannel;
+    _serviceProbeChannel = null;
+    await probe?.shutdown().catchError((_) {});
     await _serviceChannel?.shutdown();
     await _clientChanges.close();
     await _status.close();
