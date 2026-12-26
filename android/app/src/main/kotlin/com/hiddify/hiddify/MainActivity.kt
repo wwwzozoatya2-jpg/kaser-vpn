@@ -1,9 +1,14 @@
 package com.hiddify.hiddify
 
 import android.annotation.SuppressLint
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
 import android.Manifest
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
@@ -11,6 +16,8 @@ import android.util.Log
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.app.ActivityCompat
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.MutableLiveData
@@ -85,6 +92,21 @@ class MainActivity : FlutterFragmentActivity(), ServiceConnection.Callback {
                 result.notImplemented()
             }
         }
+        io.flutter.plugin.common.MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "kaser.vpn/notify",
+        ).setMethodCallHandler { call, result ->
+            if (call.method == "showNotice") {
+                val id = (call.argument<Number>("id")?.toLong() ?: System.currentTimeMillis())
+                val title = call.argument<String>("title").orEmpty()
+                val body = call.argument<String>("body").orEmpty()
+                val url = call.argument<String>("url").orEmpty()
+                showAnnouncementNotification(id, title, body, url)
+                result.success(null)
+            } else {
+                result.notImplemented()
+            }
+        }
         instance = this
         reconnect()
         flutterEngine.plugins.add(MethodHandler(lifecycleScope))
@@ -94,6 +116,55 @@ class MainActivity : FlutterFragmentActivity(), ServiceConnection.Callback {
 //        flutterEngine.plugins.add(GroupsChannel(lifecycleScope))
 //        flutterEngine.plugins.add(ActiveGroupsChannel(lifecycleScope))
 //        flutterEngine.plugins.add(StatsChannel(lifecycleScope))
+    }
+
+    private fun showAnnouncementNotification(rawId: Long, title: String, body: String, url: String) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        runCatching {
+            val channelId = "kaser_announcements"
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val mgr = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                if (mgr.getNotificationChannel(channelId) == null) {
+                    val channel = NotificationChannel(
+                        channelId,
+                        "Announcements",
+                        NotificationManager.IMPORTANCE_HIGH,
+                    )
+                    mgr.createNotificationChannel(channel)
+                }
+            }
+            val tapIntent = if (url.startsWith("https://")) {
+                Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            } else {
+                (packageManager.getLaunchIntentForPackage(packageName) ?: Intent(this, MainActivity::class.java)).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                }
+            }
+            val notifId = 20400 + ((rawId and 0x7fffffffL) % 1000L).toInt()
+            val pendingIntent = PendingIntent.getActivity(
+                this,
+                notifId,
+                tapIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            val fallbackTitle = title.ifEmpty { applicationInfo.loadLabel(packageManager).toString() }
+            val notification = NotificationCompat.Builder(this, channelId)
+                .setSmallIcon(R.drawable.ic_stat_logo)
+                .setContentTitle(fallbackTitle)
+                .setContentText(body)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setAutoCancel(true)
+                .setContentIntent(pendingIntent)
+                .build()
+            NotificationManagerCompat.from(this).notify(notifId, notification)
+        }
     }
 
     fun reconnect() {

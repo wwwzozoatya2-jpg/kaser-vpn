@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:gap/gap.dart';
 import 'package:hiddify/features/home/widget/kaser_config_groups.dart';
+import 'package:hiddify/features/kaser/kaser_notice.dart';
 import 'package:hiddify/features/kaser/kaser_strings.dart';
 import 'package:hiddify/features/profile/data/profile_data_providers.dart';
 import 'package:hiddify/features/profile/model/profile_entity.dart';
@@ -281,6 +282,7 @@ Future<void> _kaserStoreCurrentVersion(KaserIdentity identity) async {
       queryParameters: {'id': identity.id, 'token': identity.token},
     );
     unawaited(kaserPanelGroupsStore(res.data?['groups']));
+    unawaited(kaserHandleNotice(res.data?['notice']));
     final v = res.data?['v'];
     if (v is int) {
       final prefs = await SharedPreferences.getInstance();
@@ -317,6 +319,7 @@ Future<void> kaserCheckVersion(WidgetRef ref) async {
     if (data == null || data['ok'] != true) return;
     await _kaserSetApproved(ref, true);
     unawaited(kaserPanelGroupsStore(data['groups']));
+    unawaited(kaserHandleNotice(data['notice']));
     final v = data['v'];
     if (v is! int) return;
     final prefs = await SharedPreferences.getInstance();

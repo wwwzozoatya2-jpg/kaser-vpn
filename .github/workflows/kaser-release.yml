@@ -170,3 +170,14 @@ jobs:
           files: dist/*
           draft: false
           prerelease: false
+
+      - name: Publish release to public releases repo
+        uses: softprops/action-gh-release@v2
+        with:
+          repository: wwwzozoatya2-jpg/kaser-vpn-releases
+          token: ${{ secrets.RELEASE_PUBLISH_TOKEN }}
+          tag_name: ${{ inputs.tag }}
+          name: Kaser VPN ${{ inputs.tag }}
+          files: dist/*
+          draft: false
+          prerelease: false

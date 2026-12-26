@@ -6,8 +6,8 @@ abstract class Constants {
   static const appName = "Kaser VPN";
   static const githubUrl = "https://github.com/wwwzozoatya2-jpg/kaser-vpn";
   static const licenseUrl = "https://github.com/wwwzozoatya2-jpg/kaser-vpn/blob/main/LICENSE.md";
-  static const githubReleasesApiUrl = "https://api.github.com/repos/wwwzozoatya2-jpg/kaser-vpn/releases";
-  static const githubLatestReleaseUrl = "https://github.com/wwwzozoatya2-jpg/kaser-vpn/releases/latest";
+  static const githubReleasesApiUrl = "https://api.github.com/repos/wwwzozoatya2-jpg/kaser-vpn-releases/releases";
+  static const githubLatestReleaseUrl = "https://github.com/wwwzozoatya2-jpg/kaser-vpn-releases/releases/latest";
   static const telegramChannelUrl = "https://github.com/wwwzozoatya2-jpg/kaser-vpn";
   static const telegramChannelHandle = "Kaser VPN";
 

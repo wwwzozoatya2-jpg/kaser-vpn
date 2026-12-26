@@ -96,14 +96,18 @@ function clientIp(request) {
   return request.headers.get('CF-Connecting-IP') || 'unknown';
 }
 
-// عدّاد بسيط بنافذة زمنية على KV
-async function rateLimited(env, route, ip, limit, windowSec) {
+// عدّاد بسيط بنافذة زمنية في الرام (0 كتابات KV)
+const rlMem = new Map();
+function rateLimited(route, ip, limit, windowSec) {
   const now = Date.now();
-  const key = `rl:${route}:${ip}`;
-  const cur = (await env.KASER_KV.get(key, 'json')) || { n: 0, reset: now + windowSec * 1000 };
-  if (now > cur.reset) { cur.n = 0; cur.reset = now + windowSec * 1000; }
+  if (rlMem.size > 5000) {
+    for (const [k, v] of rlMem) if (now > v.reset) rlMem.delete(k);
+  }
+  const key = `${route}:${ip}`;
+  let cur = rlMem.get(key);
+  if (!cur || now > cur.reset) cur = { n: 0, reset: now + windowSec * 1000 };
   cur.n++;
-  await env.KASER_KV.put(key, JSON.stringify(cur), { expirationTtl: windowSec * 2 });
+  rlMem.set(key, cur);
   return cur.n > limit;
 }
 
@@ -129,7 +133,7 @@ async function notifyAdmin(env, title, id) {
 
 async function handleRegister(request, env) {
   const ip = clientIp(request);
-  if (await rateLimited(env, 'reg', ip, RL_REGISTER.limit, RL_REGISTER.windowSec)) {
+  if (rateLimited('reg', ip, RL_REGISTER.limit, RL_REGISTER.windowSec)) {
     return json({ ok: false }, 429);
   }
   let body;
@@ -161,7 +165,7 @@ async function handleRegister(request, env) {
 
 async function handleSub(request, env, url) {
   const ip = clientIp(request);
-  if (await rateLimited(env, 'sub', ip, RL_SUB.limit, RL_SUB.windowSec)) {
+  if (rateLimited('sub', ip, RL_SUB.limit, RL_SUB.windowSec)) {
     return new Response('busy', { status: 429 });
   }
   const id = String(url.searchParams.get('id') || '');
@@ -180,6 +184,21 @@ async function handleSub(request, env, url) {
 }
 
 // رقم نسخة الكونفيجات: بيزيد مع أي تعديل، والتطبيق بيسأل عنه كل شوية
+const NOTICE_CACHE_TTL_MS = 60 * 1000;
+let noticeCache = null;
+let noticeCacheAt = 0;
+
+async function getNotice(env, forceFresh = false) {
+  const now = Date.now();
+  if (!forceFresh && noticeCacheAt > 0 && (now - noticeCacheAt) < NOTICE_CACHE_TTL_MS) {
+    return noticeCache;
+  }
+  const raw = await env.KASER_KV.get('cfg:notice', 'json');
+  noticeCache = (raw && typeof raw === 'object') ? raw : null;
+  noticeCacheAt = now;
+  return noticeCache;
+}
+
 async function configVersion(env) {
   return parseInt(await env.KASER_KV.get('cfg:version') || '1', 10);
 }
@@ -190,7 +209,7 @@ async function bumpVersion(env) {
 
 async function handleVersion(request, env, url) {
   const ip = clientIp(request);
-  if (await rateLimited(env, 'ver', ip, RL_VERSION.limit, RL_VERSION.windowSec)) {
+  if (rateLimited('ver', ip, RL_VERSION.limit, RL_VERSION.windowSec)) {
     return json({ ok: false }, 429);
   }
   const id = String(url.searchParams.get('id') || '');
@@ -199,12 +218,13 @@ async function handleVersion(request, env, url) {
   const dev = await env.KASER_KV.get(`dev:${id}`, 'json');
   if (!dev || !dev.enabled || !(await safeEqual(dev.token, token))) return json({ ok: false }, 403);
   const groups = (await env.KASER_KV.get('cfg:groups', 'json')) || {};
-  return json({ ok: true, v: await configVersion(env), groups });
+  const notice = await getNotice(env);
+  return json({ ok: true, v: await configVersion(env), groups, notice });
 }
 
 async function handleUsage(request, env) {
   const ip = clientIp(request);
-  if (await rateLimited(env, 'usage', ip, RL_USAGE.limit, RL_USAGE.windowSec)) {
+  if (rateLimited('usage', ip, RL_USAGE.limit, RL_USAGE.windowSec)) {
     return json({ ok: false }, 429);
   }
   let body;
@@ -231,6 +251,8 @@ async function handleUsage(request, env) {
     up: (dev.usage?.up || 0) + deltaUp,
     down: (dev.usage?.down || 0) + deltaDown
   };
+  const lastMs = dev.lastSeenAt ? Date.parse(dev.lastSeenAt) : 0;
+  const shouldPersist = isFinal || !sameSession || (Date.now() - lastMs) >= 30 * 60 * 1000 || (deltaUp + deltaDown) >= 20 * 1024 * 1024;
   dev.lastSession = {
     id: sessionId,
     up: upTotal,
@@ -240,7 +262,9 @@ async function handleUsage(request, env) {
     at: new Date().toISOString()
   };
   dev.lastSeenAt = dev.lastSession.at;
-  await env.KASER_KV.put(key, JSON.stringify(dev));
+  if (shouldPersist) {
+    await env.KASER_KV.put(key, JSON.stringify(dev));
+  }
   return json({ ok: true });
 }
 
@@ -302,7 +326,29 @@ async function handleApi(request, env, path) {
   if (path === '/api/state' && request.method === 'GET') {
     const global = (await env.KASER_KV.get('cfg:global', 'json')) || [];
     const groups = (await env.KASER_KV.get('cfg:groups', 'json')) || {};
-    return json({ ok: true, global, groups, devices: await listDevices(env) });
+    const notice = await getNotice(env, true);
+    return json({ ok: true, global, groups, notice, devices: await listDevices(env) });
+  }
+
+  if (path === '/api/notice' && request.method === 'POST') {
+    let body; try { body = await request.json(); } catch { return json({ ok: false }, 400); }
+    let notice = null;
+    if (!(body && body.clear === true)) {
+      const title = String((body && body.title) || '').trim().slice(0, 80);
+      const text = String((body && body.body) || '').trim().slice(0, 400);
+      const rawUrl = String((body && body.url) || '').trim().slice(0, 300);
+      const url = /^https:\/\/\S+$/i.test(rawUrl) ? rawUrl : '';
+      if (!title && !text) return json({ ok: false, error: 'empty_notice' }, 400);
+      notice = { id: Date.now(), title, body: text, url, at: new Date().toISOString() };
+    }
+    if (notice) {
+      await env.KASER_KV.put('cfg:notice', JSON.stringify(notice));
+    } else {
+      await env.KASER_KV.delete('cfg:notice');
+    }
+    noticeCache = notice;
+    noticeCacheAt = Date.now();
+    return json({ ok: true, notice });
   }
 
   if (path === '/api/global' && request.method === 'POST') {
@@ -604,6 +650,20 @@ const ADMIN_HTML = `<!DOCTYPE html>
       </button>
     </nav>
 
+    <!-- Broadcast Notice Card -->
+    <div class="card" id="noticeCard">
+      <div class="section-title">إرسال إشعار للمستخدمين</div>
+      <div class="section-sub">يصل الإشعار تلقائياً كإشعار نظام لكل الأجهزة المتفعّلة عند فحص التحديث (بدون Firebase).</div>
+      <div style="margin-bottom:8px"><input type="text" id="noticeTitle" maxlength="80" placeholder="عنوان الإشعار"></div>
+      <div style="margin-bottom:8px"><textarea id="noticeBody" maxlength="400" style="min-height:68px;direction:rtl;text-align:right;font-family:inherit;font-size:14px" placeholder="نص الرسالة"></textarea></div>
+      <div style="margin-bottom:10px"><input type="text" id="noticeUrl" maxlength="300" style="direction:ltr;text-align:left" placeholder="رابط اختياري عند الضغط (https://...) — مثال: رابط تليجرام أو تحديث"></div>
+      <div class="row">
+        <button class="sm" id="sendNoticeBtn" onclick="sendNotice()">إرسال الإشعار</button>
+        <button class="danger sm" id="clearNoticeBtn" onclick="clearNotice()">مسح الإشعار الحالي</button>
+      </div>
+      <div id="noticePreview" style="margin-top:10px;padding:10px 12px;border-radius:10px;background:var(--input);border:1px solid var(--line);font-size:12px;color:var(--dim)">لا يوجد إشعار نشط حالياً.</div>
+    </div>
+
     <!-- Tab 1: Devices -->
     <section id="tabDevices">
       <div class="card" style="padding:12px">
@@ -710,6 +770,7 @@ try { activeTab = sessionStorage.getItem('kaser_admin_tab') || 'devices'; } catc
 let stateDevices = [];
 let stateConfigs = [];
 let stateGroups = {};
+let stateNotice = null;
 let serverSnapshot = { configs: [], groups: {} };
 let devFilter = 'all';
 let devQuery = '';
@@ -817,6 +878,8 @@ async function loadState() {
     document.getElementById('topActions').classList.remove('hidden');
 
     stateDevices = Array.isArray(s.devices) ? s.devices : [];
+    stateNotice = s.notice || null;
+    renderNotice();
     const rawGlobal = Array.isArray(s.global) ? s.global.map(l => String(l).trim()).filter(Boolean) : [];
     const rawGroups = (s.groups && typeof s.groups === 'object') ? s.groups : {};
 
@@ -837,6 +900,51 @@ async function loadState() {
     renderConfigsUI();
     switchTab(activeTab);
   } catch (e) { /* الرسالة ظهرت */ }
+}
+
+function renderNotice() {
+  const el = document.getElementById('noticePreview');
+  const clearBtn = document.getElementById('clearNoticeBtn');
+  if (!el) return;
+  if (!stateNotice || (!stateNotice.title && !stateNotice.body)) {
+    el.innerHTML = 'لا يوجد إشعار نشط حالياً.';
+    if (clearBtn) clearBtn.disabled = true;
+    return;
+  }
+  if (clearBtn) clearBtn.disabled = false;
+  const at = stateNotice.at ? new Date(stateNotice.at).toLocaleString('ar-EG') : '';
+  el.innerHTML = '<div style="color:var(--green);font-weight:700;margin-bottom:4px">الإشعار النشط حالياً' + (at ? ' · <span style="color:var(--muted);font-weight:400">' + esc(at) + '</span>' : '') + '</div>' +
+    (stateNotice.title ? '<div style="color:var(--txt);font-weight:700;font-size:13px">' + esc(stateNotice.title) + '</div>' : '') +
+    (stateNotice.body ? '<div style="color:var(--dim);margin-top:2px;white-space:pre-wrap">' + esc(stateNotice.body) + '</div>' : '') +
+    (stateNotice.url ? '<div class="bidi-ltr" style="color:var(--cyan);margin-top:4px;word-break:break-all">' + esc(stateNotice.url) + '</div>' : '');
+}
+async function sendNotice() {
+  const title = document.getElementById('noticeTitle').value.trim();
+  const body = document.getElementById('noticeBody').value.trim();
+  const url = document.getElementById('noticeUrl').value.trim();
+  if (!title && !body) { showToast('اكتب عنوان أو نص الإشعار الأول', 'err'); return; }
+  if (url && !/^https:\\/\\/\\S+$/i.test(url)) { showToast('الرابط يجب أن يبدأ بـ https://', 'err'); return; }
+  const btn = document.getElementById('sendNoticeBtn');
+  btn.disabled = true;
+  try {
+    const res = await api('/api/notice', 'POST', { title: title, body: body, url: url });
+    stateNotice = res.notice || null;
+    document.getElementById('noticeTitle').value = '';
+    document.getElementById('noticeBody').value = '';
+    document.getElementById('noticeUrl').value = '';
+    renderNotice();
+    showToast('تم إرسال الإشعار ✓', 'ok');
+  } catch (e) { showToast('فشل إرسال الإشعار', 'err'); }
+  finally { btn.disabled = false; }
+}
+async function clearNotice() {
+  if (!confirm('متأكد من مسح الإشعار الحالي؟')) return;
+  try {
+    await api('/api/notice', 'POST', { clear: true });
+    stateNotice = null;
+    renderNotice();
+    showToast('تم مسح الإشعار ✓', 'ok');
+  } catch (e) { showToast('فشل مسح الإشعار', 'err'); }
 }
 
 function esc(s) {
