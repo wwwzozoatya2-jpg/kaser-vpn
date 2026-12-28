@@ -15,12 +15,12 @@ Future<void> showKaserLanProxySheet(BuildContext context) {
   if (wide) {
     return showDialog<void>(
       context: context,
-      builder: (_) => const Dialog(
-        insetPadding: EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+      builder: (_) => Dialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
         clipBehavior: Clip.antiAlias,
         child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: 520, maxHeight: 760),
-          child: KaserLanProxySheet(isDialog: true),
+          constraints: const BoxConstraints(maxWidth: 520, maxHeight: 760),
+          child: const KaserLanProxySheet(isDialog: true),
         ),
       ),
     );
