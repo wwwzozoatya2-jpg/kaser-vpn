@@ -114,7 +114,7 @@ class MethodHandler(private val scope: CoroutineScope) : FlutterPlugin,
                             KaserLanProxy.resetStats()
                             true
                         }
-                        "getStatus" -> KaserLanProxy.getStatusMap()
+                        "getStatus" -> KaserLanProxy.getStatus(ctx)
                         else -> null
                     }
                 }
