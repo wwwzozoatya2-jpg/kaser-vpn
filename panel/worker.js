@@ -179,7 +179,7 @@ async function handleSub(request, env, url) {
 
   const global = (await env.KASER_KV.get('cfg:global', 'json')) || [];
   const extra = Array.isArray(dev.configs) ? dev.configs : [];
-  const lines = [...global, ...extra].map(l => String(l).trim()).filter(Boolean);
+  const lines = [...global, ...extra].map(l => String(l).trim()).filter(Boolean).map(normalizeVmessLine);
   return new Response(lines.join('\n') + '\n', { headers: SUB_HEADERS });
 }
 
@@ -312,11 +312,51 @@ async function listDevices(env) {
   return out;
 }
 
+function normalizeVmessLine(line) {
+  const s = String(line ?? '');
+  if (!/^vmess:\/\//i.test(s)) return s;
+  const rest = s.slice(8);
+  const hashIdx = rest.indexOf('#');
+  const body = (hashIdx >= 0 ? rest.slice(0, hashIdx) : rest).trim();
+  const fragment = hashIdx >= 0 ? rest.slice(hashIdx) : '';
+  if (!body) return 'vmess://' + rest;
+  try {
+    let b64 = body.replace(/\s+/g, '').replace(/-/g, '+').replace(/_/g, '/');
+    const pad = b64.length % 4;
+    if (pad) b64 += '='.repeat(4 - pad);
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const obj = JSON.parse(new TextDecoder('utf-8').decode(bytes));
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+      return 'vmess://' + rest;
+    }
+    const keys = ['allowInsecure', 'allow_insecure', 'allowinsecure', 'skip-cert-verify', 'skipCertVerify', 'Insecure', 'insecure'];
+    const isInsecure = keys.some(k => {
+      const v = obj[k];
+      return v === true || v === 1 || (typeof v === 'string' && /^(true|1)$/i.test(v.trim()));
+    });
+    if (!isInsecure) return 'vmess://' + rest;
+    obj.allowinsecure = true;
+    obj.insecure = true;
+    const outBytes = new TextEncoder().encode(JSON.stringify(obj));
+    let outBin = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < outBytes.length; i += chunk) {
+      outBin += String.fromCharCode(...outBytes.subarray(i, i + chunk));
+    }
+    return 'vmess://' + btoa(outBin) + fragment;
+  } catch {
+    return 'vmess://' + rest;
+  }
+}
+
 function splitConfigs(text) {
   return String(text || '')
     .split('\n')
     .map(l => l.trim())
-    .filter(l => l && !l.startsWith('#'));
+    .filter(l => l && !l.startsWith('#'))
+    .map(normalizeVmessLine);
 }
 
 async function handleApi(request, env, path) {

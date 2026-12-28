@@ -9,6 +9,7 @@ import 'package:hiddify/core/db/db.dart';
 import 'package:hiddify/core/http_client/dio_http_client.dart';
 import 'package:hiddify/core/model/optional_range.dart';
 import 'package:hiddify/features/kaser/kaser_ssh.dart';
+import 'package:hiddify/features/kaser/kaser_vmess.dart';
 import 'package:hiddify/features/profile/data/profile_data_mapper.dart';
 import 'package:hiddify/features/profile/model/download_problem.dart';
 import 'package:hiddify/features/profile/model/profile_entity.dart';
@@ -463,6 +464,9 @@ class ProfileParser with InfraLogger {
           finalText = extracted.cleanConfig;
         } else if (clearSshIfEmpty && _workingDir != null && _workingDir.isNotEmpty) {
           await kaserSaveSshStore(_workingDir, const []);
+        }
+        if (!trimmedExpanded.startsWith('{')) {
+          finalText = kaserNormalizeVmessText(finalText);
         }
         if (finalText != text) await file.writeAsString(finalText);
         return unit;
