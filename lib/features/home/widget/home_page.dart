@@ -332,28 +332,50 @@ class _KaserEmptyServersCard extends ConsumerWidget {
           padding: const EdgeInsets.all(14),
           child: ValueListenableBuilder<bool>(
             valueListenable: kaserSyncing,
-            builder: (context, syncing, _) => Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  strings.loadServersHint,
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-                ),
-                const Gap(10),
-                FilledButton.icon(
-                  onPressed: syncing ? null : () => kaserRefreshWithFeedback(context, ref),
-                  icon: syncing
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.refresh_rounded, size: 18),
-                  label: Text(strings.loadServers),
-                ),
-              ],
+            builder: (context, syncing, _) => ValueListenableBuilder<KaserRefreshResult?>(
+              valueListenable: kaserLastSyncError,
+              builder: (context, lastError, _) => Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    strings.loadServersHint,
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                  ),
+                  if (lastError != null) ...[
+                    const Gap(8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.errorContainer.withValues(alpha: 0.35),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: theme.colorScheme.error.withValues(alpha: 0.4)),
+                      ),
+                      child: Text(
+                        kaserFormatRefreshError(strings, lastError),
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: theme.colorScheme.error,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                  const Gap(10),
+                  FilledButton.icon(
+                    onPressed: syncing ? null : () => kaserRefreshWithFeedback(context, ref),
+                    icon: syncing
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.refresh_rounded, size: 18),
+                    label: Text(strings.loadServers),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

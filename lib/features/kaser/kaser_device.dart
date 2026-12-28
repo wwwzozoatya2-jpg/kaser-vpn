@@ -12,6 +12,7 @@ import 'package:grpc/grpc.dart' show GrpcError;
 import 'package:hiddify/core/notification/in_app_notification_controller.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
 import 'package:hiddify/features/home/widget/kaser_config_groups.dart';
+import 'package:hiddify/features/kaser/kaser_certs.dart';
 import 'package:hiddify/features/kaser/kaser_notice.dart';
 import 'package:hiddify/features/kaser/kaser_strings.dart';
 import 'package:hiddify/features/profile/data/profile_data_providers.dart';
@@ -50,13 +51,61 @@ enum KaserRefreshOutcome {
   coreOrSaveError,
 }
 
+/// Structured result of a server sync attempt with a short diagnostic code for TV/mobile display.
+class KaserRefreshResult {
+  const KaserRefreshResult({
+    required this.outcome,
+    required this.code,
+    this.httpStatus,
+    this.detail,
+  });
+
+  final KaserRefreshOutcome outcome;
+  final String code;
+  final int? httpStatus;
+  final String? detail;
+
+  bool get isSuccess => outcome == KaserRefreshOutcome.success;
+
+  static const ok = KaserRefreshResult(outcome: KaserRefreshOutcome.success, code: 'OK');
+}
+
 /// Shared in-flight lock so concurrent calls (startup, connectivity restore, UI tap)
 /// never insert duplicate Kaser VPN managed profiles.
 Future<void>? _bootstrapInFlight;
-Future<KaserRefreshOutcome>? _refreshInFlight;
+Future<KaserRefreshResult>? _refreshInFlight;
+
+/// Server clock offset (`serverUnixSec - localUnixSec`) derived from HTTP `Date` headers.
+int _serverClockOffsetSec = 0;
 
 /// True while a bootstrap or manual server refresh is running.
 final ValueNotifier<bool> kaserSyncing = ValueNotifier<bool>(false);
+
+/// Latest sync failure (including startup auto-load failures) surfaced directly on Home/TV.
+final ValueNotifier<KaserRefreshResult?> kaserLastSyncError = ValueNotifier<KaserRefreshResult?>(null);
+
+void _recordSyncResult(KaserRefreshResult result) {
+  kaserLastSyncError.value = result.isSuccess ? null : result;
+}
+
+/// Formats a [KaserRefreshResult] into a concise localized message plus `[CODE]` tag.
+String kaserFormatRefreshError(KaserStrings strings, KaserRefreshResult result) {
+  final msg = switch (result.code) {
+    'DNS' => strings.errDns,
+    'TLS_CERT' => strings.errTlsCert,
+    'TLS_RESET' => strings.errTlsReset,
+    'TIMEOUT' => strings.errTimeout,
+    'HTTP 403 (CLOCK)' => strings.errClockSkew,
+    'HTTP 403' => strings.refreshForbidden403,
+    'HTTP 429' => strings.errRateLimit,
+    'DECRYPT' => strings.errDecrypt,
+    'BAD_ENVELOPE' => strings.errBadEnvelope,
+    'SAVE_ERR' => strings.errSave,
+    _ when result.code.startsWith('HTTP ') && result.httpStatus != null => strings.errServerHttp(result.httpStatus!),
+    _ => strings.refreshTimeoutOrNetwork,
+  };
+  return '$msg [${result.code}]';
+}
 
 /// Returns true if [profile] is the built-in Kaser VPN remote subscription.
 bool kaserIsManagedProfile(ProfileEntity? profile) =>
@@ -111,19 +160,19 @@ String kaserRegStatusText(KaserStrings strings, KaserRegState state, {bool? appr
   };
 }
 
-/// Shared singleton Dio for direct requests (keep-alive enabled, tight timeouts).
+/// Shared singleton Dio for direct requests (keep-alive enabled, TV-friendly timeouts, ISRG Root X1).
 final Dio _kaserDirectDio = () {
   final dio = Dio(
     BaseOptions(
-      connectTimeout: const Duration(seconds: 6),
-      sendTimeout: const Duration(seconds: 6),
-      receiveTimeout: const Duration(seconds: 8),
+      connectTimeout: const Duration(seconds: 12),
+      sendTimeout: const Duration(seconds: 10),
+      receiveTimeout: const Duration(seconds: 15),
       persistentConnection: true,
     ),
   );
   dio.httpClientAdapter = IOHttpClientAdapter(
     createHttpClient: () {
-      final client = HttpClient();
+      final client = HttpClient(context: kaserCreateHttpSecurityContext());
       client.idleTimeout = const Duration(seconds: 30);
       client.findProxy = (_) => 'DIRECT';
       return client;
@@ -139,19 +188,30 @@ Dio _createProxyDio(WidgetRef ref) {
   final proxyTarget = secret.isEmpty ? '127.0.0.1:$port' : 'hiddify:$secret@127.0.0.1:$port';
   final dio = Dio(
     BaseOptions(
-      connectTimeout: const Duration(seconds: 8),
-      sendTimeout: const Duration(seconds: 8),
-      receiveTimeout: const Duration(seconds: 10),
+      connectTimeout: const Duration(seconds: 12),
+      sendTimeout: const Duration(seconds: 10),
+      receiveTimeout: const Duration(seconds: 15),
     ),
   );
   dio.httpClientAdapter = IOHttpClientAdapter(
     createHttpClient: () {
-      final client = HttpClient();
+      final client = HttpClient(context: kaserCreateHttpSecurityContext());
       client.findProxy = (_) => 'PROXY $proxyTarget';
       return client;
     },
   );
   return dio;
+}
+
+void _updateServerClockFromHeaders(Headers? headers) {
+  final raw = headers?.value('date');
+  if (raw == null || raw.isEmpty) return;
+  try {
+    final serverDate = HttpDate.parse(raw);
+    final serverSec = serverDate.toUtc().millisecondsSinceEpoch ~/ 1000;
+    final localSec = DateTime.now().toUtc().millisecondsSinceEpoch ~/ 1000;
+    _serverClockOffsetSec = serverSec - localSec;
+  } catch (_) {}
 }
 
 bool _isVpnConnected(WidgetRef ref) {
@@ -191,15 +251,101 @@ void _logSyncFailure(String stage, Object error) {
   _log.warning('$stage failed (<REDACTED>): ${_sanitizeErrorLabel(error)}');
 }
 
-KaserRefreshOutcome _classifyRefreshError(Object error) {
-  if (error is DioException) {
-    if (error.response?.statusCode == 403) return KaserRefreshOutcome.forbidden403;
-    return KaserRefreshOutcome.timeoutOrNetwork;
+KaserRefreshResult _classifySyncError(
+  Object error, {
+  String? stage,
+  int? httpStatus,
+  String? serverErr,
+}) {
+  if (stage == 'decrypt') {
+    return const KaserRefreshResult(outcome: KaserRefreshOutcome.coreOrSaveError, code: 'DECRYPT');
   }
-  if (error is SocketException || error is HandshakeException || error is TimeoutException) {
-    return KaserRefreshOutcome.timeoutOrNetwork;
+  if (stage == 'envelope') {
+    return const KaserRefreshResult(outcome: KaserRefreshOutcome.coreOrSaveError, code: 'BAD_ENVELOPE');
   }
-  return KaserRefreshOutcome.coreOrSaveError;
+  if (stage == 'save' || error is GrpcError) {
+    return const KaserRefreshResult(outcome: KaserRefreshOutcome.coreOrSaveError, code: 'SAVE_ERR');
+  }
+
+  final dioErr = error is DioException ? error : null;
+  final status = httpStatus ?? dioErr?.response?.statusCode;
+  if (status != null) {
+    if (status == 403) {
+      final isClock = serverErr == 'clock' || _serverClockOffsetSec.abs() > 300;
+      return KaserRefreshResult(
+        outcome: KaserRefreshOutcome.forbidden403,
+        code: isClock ? 'HTTP 403 (CLOCK)' : 'HTTP 403',
+        httpStatus: 403,
+      );
+    }
+    if (status == 429) {
+      return const KaserRefreshResult(
+        outcome: KaserRefreshOutcome.timeoutOrNetwork,
+        code: 'HTTP 429',
+        httpStatus: 429,
+      );
+    }
+    return KaserRefreshResult(
+      outcome: KaserRefreshOutcome.timeoutOrNetwork,
+      code: 'HTTP $status',
+      httpStatus: status,
+    );
+  }
+
+  if (dioErr != null) {
+    if (dioErr.type == DioExceptionType.connectionTimeout ||
+        dioErr.type == DioExceptionType.sendTimeout ||
+        dioErr.type == DioExceptionType.receiveTimeout) {
+      return const KaserRefreshResult(outcome: KaserRefreshOutcome.timeoutOrNetwork, code: 'TIMEOUT');
+    }
+    if (dioErr.type == DioExceptionType.badCertificate) {
+      return const KaserRefreshResult(outcome: KaserRefreshOutcome.timeoutOrNetwork, code: 'TLS_CERT');
+    }
+  }
+
+  if (error is TimeoutException) {
+    return const KaserRefreshResult(outcome: KaserRefreshOutcome.timeoutOrNetwork, code: 'TIMEOUT');
+  }
+
+  final inner = dioErr?.error ?? error;
+  final text = '${inner.toString()} ${dioErr?.message ?? ''} ${error.toString()}'.toLowerCase();
+
+  if (inner is SocketException || text.contains('socketexception')) {
+    if (text.contains('failed host lookup') ||
+        text.contains('errno = 7') ||
+        text.contains('nodename nor servname') ||
+        text.contains('no address associated')) {
+      return const KaserRefreshResult(outcome: KaserRefreshOutcome.timeoutOrNetwork, code: 'DNS');
+    }
+    if (text.contains('connection reset') || text.contains('unexpected eof') || text.contains('errno = 104')) {
+      return const KaserRefreshResult(outcome: KaserRefreshOutcome.timeoutOrNetwork, code: 'TLS_RESET');
+    }
+  }
+
+  final isCertError =
+      inner is CertificateException ||
+      text.contains('certificate_verify_failed') ||
+      text.contains('bad certificate') ||
+      text.contains('certificate') ||
+      text.contains('not yet valid') ||
+      text.contains('expired') ||
+      text.contains('cert');
+  final isTlsObj =
+      inner is HandshakeException ||
+      inner is TlsException ||
+      text.contains('handshakeexception') ||
+      text.contains('tlsexception');
+  if (isTlsObj && isCertError) {
+    return const KaserRefreshResult(outcome: KaserRefreshOutcome.timeoutOrNetwork, code: 'TLS_CERT');
+  }
+  if (isTlsObj || text.contains('connection reset') || text.contains('unexpected eof') || text.contains('errno = 104')) {
+    return const KaserRefreshResult(outcome: KaserRefreshOutcome.timeoutOrNetwork, code: 'TLS_RESET');
+  }
+  if (isCertError) {
+    return const KaserRefreshResult(outcome: KaserRefreshOutcome.timeoutOrNetwork, code: 'TLS_CERT');
+  }
+
+  return const KaserRefreshResult(outcome: KaserRefreshOutcome.timeoutOrNetwork, code: 'NET_ERR');
 }
 
 /// Fetches [path] directly first; if direct fails with a network/timeout/TLS error while
@@ -210,13 +356,21 @@ Future<Response<T>> _kaserGet<T>(
   Map<String, dynamic>? queryParameters,
 }) async {
   try {
-    return await _kaserDirectDio.get<T>('$kKaserWorkerBase$path', queryParameters: queryParameters);
+    final res = await _kaserDirectDio.get<T>('$kKaserWorkerBase$path', queryParameters: queryParameters);
+    _updateServerClockFromHeaders(res.headers);
+    return res;
   } on DioException catch (directErr) {
+    _updateServerClockFromHeaders(directErr.response?.headers);
     if (!_shouldRetryViaProxy(directErr) || !_isVpnConnected(ref)) rethrow;
     _log.debug('direct $path failed (${_sanitizeErrorLabel(directErr)}); retrying via local proxy');
     final proxyDio = _createProxyDio(ref);
     try {
-      return await proxyDio.get<T>('$kKaserWorkerBase$path', queryParameters: queryParameters);
+      final res = await proxyDio.get<T>('$kKaserWorkerBase$path', queryParameters: queryParameters);
+      _updateServerClockFromHeaders(res.headers);
+      return res;
+    } on DioException catch (proxyErr) {
+      _updateServerClockFromHeaders(proxyErr.response?.headers);
+      rethrow;
     } finally {
       proxyDio.close(force: false);
     }
@@ -230,13 +384,21 @@ Future<Response<T>> _kaserPost<T>(
   Object? data,
 }) async {
   try {
-    return await _kaserDirectDio.post<T>('$kKaserWorkerBase$path', data: data);
+    final res = await _kaserDirectDio.post<T>('$kKaserWorkerBase$path', data: data);
+    _updateServerClockFromHeaders(res.headers);
+    return res;
   } on DioException catch (directErr) {
+    _updateServerClockFromHeaders(directErr.response?.headers);
     if (!_shouldRetryViaProxy(directErr) || !_isVpnConnected(ref)) rethrow;
     _log.debug('direct POST $path failed (${_sanitizeErrorLabel(directErr)}); retrying via local proxy');
     final proxyDio = _createProxyDio(ref);
     try {
-      return await proxyDio.post<T>('$kKaserWorkerBase$path', data: data);
+      final res = await proxyDio.post<T>('$kKaserWorkerBase$path', data: data);
+      _updateServerClockFromHeaders(res.headers);
+      return res;
+    } on DioException catch (proxyErr) {
+      _updateServerClockFromHeaders(proxyErr.response?.headers);
+      rethrow;
     } finally {
       proxyDio.close(force: false);
     }
@@ -371,11 +533,13 @@ Future<bool> kaserRegister(WidgetRef ref) async {
     return false;
   } on DioException catch (e) {
     ref.read(kaserRegStateProvider.notifier).state = _classifyDioError(e);
+    _recordSyncResult(_classifySyncError(e));
     return false;
   } catch (e) {
     ref.read(kaserRegStateProvider.notifier).state = _looksLikeTlsError(e)
         ? const KaserRegState.error(KaserRegErrorKind.tlsClock)
         : const KaserRegState.error(KaserRegErrorKind.offline);
+    _recordSyncResult(_classifySyncError(e));
     return false;
   } finally {
     _kaserRegisterInFlight = false;
@@ -450,11 +614,12 @@ Future<void> _kaserEnsureSetupImpl(WidgetRef ref) async {
     if (active == null) await _kaserRefresh(ref, identity);
   } catch (e) {
     _logSyncFailure('ensureSetup', e);
-    // offline or worker unreachable — state is surfaced via kaserRegStateProvider
+    _recordSyncResult(_classifySyncError(e));
+    // offline or worker unreachable — state is surfaced via kaserRegStateProvider & kaserLastSyncError
   }
 }
 
-Future<KaserRefreshOutcome> _kaserRefresh(WidgetRef ref, KaserIdentity identity) {
+Future<KaserRefreshResult> _kaserRefresh(WidgetRef ref, KaserIdentity identity) {
   final inFlight = _refreshInFlight;
   if (inFlight != null) return inFlight;
   kaserSyncing.value = true;
@@ -466,40 +631,82 @@ Future<KaserRefreshOutcome> _kaserRefresh(WidgetRef ref, KaserIdentity identity)
   return future;
 }
 
-Future<KaserRefreshOutcome> _kaserRefreshImpl(WidgetRef ref, KaserIdentity identity) async {
-  final repo = await ref.read(profileRepositoryProvider.future);
-  await _kaserDeduplicateProfiles(ref, identity);
-  final active = await ref.read(activeProfileProvider.future);
-  final alreadyActive = switch (active) {
-    RemoteProfileEntity(:final url) => url.contains(kKaserWorkerHost),
-    _ => false,
-  };
-  // upsert: adds the built-in profile on first run, refreshes it on later opens.
-  // Activate it only when nothing else is active, so a manually pasted profile is never hijacked.
-  final result = await repo
-      .upsertRemote(
-        kaserSubUrl(identity),
-        userOverride: const UserOverride(name: 'Kaser VPN', updateInterval: 6),
-        activate: active == null || alreadyActive,
-        cancelToken: CancelToken(),
-      )
-      .run();
-  if (result.isRight()) {
-    // the worker served this device: it is approved
-    await _kaserSetApproved(ref, true);
-    await _kaserStoreCurrentVersion(ref, identity);
-    return KaserRefreshOutcome.success;
+Future<KaserRefreshResult> _kaserRefreshImpl(WidgetRef ref, KaserIdentity identity) async {
+  try {
+    final repo = await ref.read(profileRepositoryProvider.future);
+    await _kaserDeduplicateProfiles(ref, identity);
+    final active = await ref.read(activeProfileProvider.future);
+    final alreadyActive = switch (active) {
+      RemoteProfileEntity(:final url) => url.contains(kKaserWorkerHost),
+      _ => false,
+    };
+    // upsert: adds the built-in profile on first run, refreshes it on later opens.
+    // Activate it only when nothing else is active, so a manually pasted profile is never hijacked.
+    final result = await repo
+        .upsertRemote(
+          kaserSubUrl(identity),
+          userOverride: const UserOverride(name: 'Kaser VPN', updateInterval: 6),
+          activate: active == null || alreadyActive,
+          cancelToken: CancelToken(),
+        )
+        .run();
+    if (result.isRight()) {
+      // the worker served this device: it is approved
+      await _kaserSetApproved(ref, true);
+      await _kaserStoreCurrentVersion(ref, identity);
+      _recordSyncResult(KaserRefreshResult.ok);
+      return KaserRefreshResult.ok;
+    }
+    final failure = result.fold((f) => f, (_) => null);
+    final msg = failure?.toString() ?? '';
+    final low = msg.toLowerCase();
+    final httpMatch = RegExp(r'\bhttp\s*(\d{3})\b|status\s*(?:code)?\s*[:=]?\s*(\d{3})', caseSensitive: false).firstMatch(msg);
+    final parsedStatus = httpMatch != null ? int.tryParse(httpMatch.group(1) ?? httpMatch.group(2) ?? '') : null;
+    if (parsedStatus == 403 || low.contains('403') || low.contains('forbidden')) {
+      await _kaserSetApproved(ref, false);
+      final res = _classifySyncError(failure ?? msg, httpStatus: 403);
+      _recordSyncResult(res);
+      return res;
+    }
+    if (parsedStatus != null) {
+      final res = _classifySyncError(failure ?? msg, httpStatus: parsedStatus);
+      _recordSyncResult(res);
+      return res;
+    }
+    if (low.contains('failed host lookup') || low.contains('errno = 7') || low.contains('nodename nor servname')) {
+      const res = KaserRefreshResult(outcome: KaserRefreshOutcome.timeoutOrNetwork, code: 'DNS');
+      _recordSyncResult(res);
+      return res;
+    }
+    if (low.contains('badcertificate') || (low.contains('certificate') && (low.contains('verify') || low.contains('expired') || low.contains('not yet valid')))) {
+      const res = KaserRefreshResult(outcome: KaserRefreshOutcome.timeoutOrNetwork, code: 'TLS_CERT');
+      _recordSyncResult(res);
+      return res;
+    }
+    if (low.contains('handshake') || low.contains('tlsexception') || low.contains('connection reset') || low.contains('unexpected eof')) {
+      const res = KaserRefreshResult(outcome: KaserRefreshOutcome.timeoutOrNetwork, code: 'TLS_RESET');
+      _recordSyncResult(res);
+      return res;
+    }
+    if (low.contains('timeout')) {
+      const res = KaserRefreshResult(outcome: KaserRefreshOutcome.timeoutOrNetwork, code: 'TIMEOUT');
+      _recordSyncResult(res);
+      return res;
+    }
+    if (low.contains('network') || low.contains('connection') || low.contains('socket')) {
+      const res = KaserRefreshResult(outcome: KaserRefreshOutcome.timeoutOrNetwork, code: 'NET_ERR');
+      _recordSyncResult(res);
+      return res;
+    }
+    final res = _classifySyncError(failure ?? msg, stage: 'save');
+    _recordSyncResult(res);
+    return res;
+  } catch (e) {
+    _logSyncFailure('refreshImpl', e);
+    final res = _classifySyncError(e, stage: e is GrpcError ? 'save' : null);
+    _recordSyncResult(res);
+    return res;
   }
-  final failure = result.fold((f) => f, (_) => null);
-  final msg = failure?.toString().toLowerCase() ?? '';
-  if (msg.contains('403') || msg.contains('forbidden')) {
-    await _kaserSetApproved(ref, false);
-    return KaserRefreshOutcome.forbidden403;
-  }
-  if (msg.contains('timeout') || msg.contains('network') || msg.contains('connection') || msg.contains('socket')) {
-    return KaserRefreshOutcome.timeoutOrNetwork;
-  }
-  return KaserRefreshOutcome.coreOrSaveError;
 }
 
 Future<void> _kaserStoreCurrentVersion(WidgetRef ref, KaserIdentity identity) async {
@@ -523,19 +730,23 @@ Future<void> _kaserStoreCurrentVersion(WidgetRef ref, KaserIdentity identity) as
 
 /// The manual refresh: the config list and the panel's group map come back in one action.
 /// Sets [kaserSyncing] synchronously before any await so the UI spinner appears instantaneously.
-Future<KaserRefreshOutcome> kaserRefreshList(WidgetRef ref) async {
+Future<KaserRefreshResult> kaserRefreshList(WidgetRef ref) async {
   if (_refreshInFlight != null) return _refreshInFlight!;
   kaserSyncing.value = true;
   try {
     final identity = await ref.read(kaserIdentityProvider.future);
     await kaserCheckVersion(ref);
     if (ref.read(kaserApprovedProvider) == false) {
-      return KaserRefreshOutcome.forbidden403;
+      final res = _classifySyncError('forbidden', httpStatus: 403);
+      _recordSyncResult(res);
+      return res;
     }
     return await _kaserRefresh(ref, identity);
   } catch (e) {
     _logSyncFailure('refreshList', e);
-    return _classifyRefreshError(e);
+    final res = _classifySyncError(e);
+    _recordSyncResult(res);
+    return res;
   } finally {
     if (_refreshInFlight == null) {
       kaserSyncing.value = false;
@@ -549,16 +760,11 @@ Future<void> kaserRefreshWithFeedback(BuildContext context, WidgetRef ref) async
   kaserSyncing.value = true;
   final strings = KaserStrings.of(context);
   final notifications = ref.read(inAppNotificationControllerProvider);
-  final outcome = await kaserRefreshList(ref);
-  switch (outcome) {
-    case KaserRefreshOutcome.success:
-      notifications.showSuccessToast(strings.refreshSuccess);
-    case KaserRefreshOutcome.timeoutOrNetwork:
-      notifications.showErrorToast(strings.refreshTimeoutOrNetwork);
-    case KaserRefreshOutcome.forbidden403:
-      notifications.showErrorToast(strings.refreshForbidden403);
-    case KaserRefreshOutcome.coreOrSaveError:
-      notifications.showErrorToast(strings.refreshCoreOrSaveError);
+  final result = await kaserRefreshList(ref);
+  if (result.isSuccess) {
+    notifications.showSuccessToast(strings.refreshSuccess);
+  } else {
+    notifications.showErrorToast(kaserFormatRefreshError(strings, result));
   }
 }
 
@@ -582,10 +788,11 @@ Future<void> kaserCheckVersion(WidgetRef ref) async {
     final prefs = await SharedPreferences.getInstance();
     final seen = prefs.getInt(_kVersionKey) ?? 0;
     if (v > seen) {
-      final outcome = await _kaserRefresh(ref, identity);
-      if (outcome == KaserRefreshOutcome.success) await prefs.setInt(_kVersionKey, v);
+      final result = await _kaserRefresh(ref, identity);
+      if (result.isSuccess) await prefs.setInt(_kVersionKey, v);
     }
   } catch (e) {
+    _recordSyncResult(_classifySyncError(e));
     // A 403 means the admin revoked or has not approved this device yet.
     if (_kaserUnapproved(e)) {
       await _kaserSetApproved(ref, false);

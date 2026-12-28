@@ -42,6 +42,16 @@ class KaserStrings {
     required this.refreshTimeoutOrNetwork,
     required this.refreshForbidden403,
     required this.refreshCoreOrSaveError,
+    required this.errDns,
+    required this.errTlsCert,
+    required this.errTlsReset,
+    required this.errTimeout,
+    required this.errClockSkew,
+    required this.errRateLimit,
+    required this.errServerHttp,
+    required this.errDecrypt,
+    required this.errBadEnvelope,
+    required this.errSave,
     required this.loadServers,
     required this.loadServersHint,
     required this.regRegistering,
@@ -97,6 +107,16 @@ class KaserStrings {
   final String refreshTimeoutOrNetwork;
   final String refreshForbidden403;
   final String refreshCoreOrSaveError;
+  final String errDns;
+  final String errTlsCert;
+  final String errTlsReset;
+  final String errTimeout;
+  final String errClockSkew;
+  final String errRateLimit;
+  final String Function(int code) errServerHttp;
+  final String errDecrypt;
+  final String errBadEnvelope;
+  final String errSave;
   final String loadServers;
   final String loadServersHint;
   final String regRegistering;
@@ -131,6 +151,10 @@ class KaserStrings {
   static String _arRegErrStatus(int code) => 'فشل التسجيل (HTTP $code).';
 
   static String _enRegErrStatus(int code) => 'Registration failed (HTTP $code).';
+
+  static String _arErrServerHttp(int code) => 'خطأ مؤقت من السيرفر ($code)';
+
+  static String _enErrServerHttp(int code) => 'Temporary server error ($code)';
 
   static String _arSwitchToFastestNamed(String name, int delayMs) =>
       delayMs > 0 && delayMs < 65000 ? 'الأسرع: $name · $delayMs ms' : 'الأسرع: $name';
@@ -177,7 +201,17 @@ class KaserStrings {
     refreshFailed: 'تعذّر تحديث السيرفرات. تأكد من الإنترنت وحاول مرة أخرى.',
     refreshTimeoutOrNetwork: 'انتهت المهلة أو تعذّر الوصول للسيرفر. تحقق من الاتصال وحاول مجدداً.',
     refreshForbidden403: 'الجهاز غير مفعّل أو تم رفض الطلب (403).',
-    refreshCoreOrSaveError: 'تعذّر حفظ أو التحقق من السيرفرات داخل التطبيق.',
+    refreshCoreOrSaveError: 'تعذّر حفظ بيانات السيرفرات — جرّب مرة أخرى',
+    errDns: 'تعذّر العثور على عنوان السيرفر (DNS). تحقق من الإنترنت أو الـ DNS.',
+    errTlsCert: 'فشل التحقق من شهادة الأمان. تأكد من ضبط التاريخ والوقت على الجهاز.',
+    errTlsReset: 'تم قطع الاتصال الآمن أثناء المصافحة.',
+    errTimeout: 'انتهت مهلة الاتصال بالسيرفر. حاول مرة أخرى.',
+    errClockSkew: 'ساعة الجهاز غير مضبوطة. اضبط التاريخ والوقت تلقائياً وأعد المحاولة.',
+    errRateLimit: 'محاولات كثيرة. انتظر قليلاً وأعد المحاولة.',
+    errServerHttp: _arErrServerHttp,
+    errDecrypt: 'تعذّر فك تشفير بيانات السيرفرات.',
+    errBadEnvelope: 'استجابة غير صالحة من السيرفر.',
+    errSave: 'تعذّر حفظ بيانات السيرفرات — جرّب مرة أخرى',
     loadServers: 'تحميل السيرفرات',
     loadServersHint: 'لم يتم تحميل السيرفرات بعد. اضغط لإعادة المحاولة.',
     regRegistering: 'جاري تسجيل الجهاز...',
@@ -242,7 +276,17 @@ class KaserStrings {
     refreshFailed: 'Could not update servers. Check internet and try again.',
     refreshTimeoutOrNetwork: 'Request timed out or server unreachable. Check your connection and retry.',
     refreshForbidden403: 'Device is not approved or request was refused (403).',
-    refreshCoreOrSaveError: 'Could not save or validate servers in the app.',
+    refreshCoreOrSaveError: 'Could not save server data — please try again.',
+    errDns: 'Could not resolve server address (DNS). Check internet or DNS.',
+    errTlsCert: 'TLS certificate verification failed. Check device date and time.',
+    errTlsReset: 'Secure connection was reset during handshake.',
+    errTimeout: 'Server request timed out. Please try again.',
+    errClockSkew: 'Device clock is out of sync. Enable automatic date & time and retry.',
+    errRateLimit: 'Too many attempts. Please wait and retry.',
+    errServerHttp: _enErrServerHttp,
+    errDecrypt: 'Could not decrypt server data.',
+    errBadEnvelope: 'Invalid response received from server.',
+    errSave: 'Could not save server data — please try again.',
     loadServers: 'Load servers',
     loadServersHint: 'Servers have not loaded yet. Tap to retry.',
     regRegistering: 'Registering device...',
