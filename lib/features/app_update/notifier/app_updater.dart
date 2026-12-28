@@ -11,7 +11,6 @@ import 'package:flutter/widgets.dart';
 import 'package:grpc/grpc.dart';
 import 'package:hiddify/core/app_info/app_info_provider.dart';
 import 'package:hiddify/core/http_client/http_client_provider.dart';
-import 'package:hiddify/core/preferences/general_preferences.dart';
 import 'package:hiddify/features/app_update/model/install_kind.dart';
 import 'package:hiddify/features/app_update/model/remote_version_entity.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
@@ -515,12 +514,8 @@ class AppUpdater extends _$AppUpdater with AppLogger {
           _waitForPermission(file);
         } else {
           state = const AppUpdaterIdle();
-          // the installer has the file: it is 68 MB that nothing else needs
-          if (ref.read(Preferences.deleteApkAfterInstall)) {
-            try {
-              if (file.existsSync()) await file.delete();
-            } catch (_) {}
-          }
+          // Keep the APK on disk while PackageInstaller asynchronously stages the content:// URI.
+          // Cleanup runs on the next app start via app_update_notifier.dart deleteDownloadedUpdates().
         }
       case InstallKind.windowsSetup:
         // the setup closes the app itself (CloseApplications=force) and installs over it
