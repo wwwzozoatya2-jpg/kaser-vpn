@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:fpdart/fpdart.dart' show unit;
 import 'package:hiddify/core/haptic/haptic_service.dart';
+import 'package:hiddify/core/localization/locale_preferences.dart';
 import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/core/notification/in_app_notification_controller.dart';
@@ -11,6 +12,7 @@ import 'package:hiddify/core/preferences/preferences_provider.dart';
 import 'package:hiddify/core/utils/throttler.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
 import 'package:hiddify/features/home/widget/kaser_config_groups.dart';
+import 'package:hiddify/features/kaser/kaser_strings.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
 import 'package:hiddify/features/proxy/data/proxy_data_providers.dart';
 import 'package:hiddify/features/proxy/data/proxy_repository.dart';
@@ -241,41 +243,62 @@ class ActiveProxyNotifier extends _$ActiveProxyNotifier with AppLogger {
   /// nothing in its group answers.
   Future<void> switchToLowest(String mainGroup) async {
     await ref.read(hapticServiceProvider.notifier).lightImpact();
-    final target = _fastestInPickGroup() ?? lowestGroupTag;
+    final health = ref.read(connectionHealthProvider);
+    final chosenInfo = _fastestInfoInPickGroup() ?? health?.fastest;
+    final target = chosenInfo?.tag ?? lowestGroupTag;
+    final displayName = cleanOutboundName(chosenInfo);
+    final delayMs = chosenInfo?.urlTestDelay ?? 0;
+
+    void notifySwitched() {
+      if (displayName.isEmpty) return;
+      final isAr = ref.read(localePreferencesProvider).languageCode == 'ar';
+      final strings = isAr ? KaserStrings.ar : KaserStrings.en;
+      ref.read(inAppNotificationControllerProvider).showSuccessToast(
+        strings.switchedToFastest(displayName, delayMs),
+      );
+    }
+
     // The core says Started while its tunnel is dead, so its state cannot decide this: the path's
     // own reachability can, and it is what the badge he is looking at shows. When his pick is not
     // answering, a select sent at this core waits out its deadline and fails, so the switch is not
     // a select at all: the connection comes back with the new server.
-    final health = ref.read(connectionHealthProvider);
     if (health != null && health.pick == HealthState.failed) {
       loggy.info("the pick is not answering; restarting with [$target] instead of selecting on it");
-      await _rememberFastest(target);
-      await _restartWithPick(selectIn: mainGroup, selectTag: target);
+      await _rememberFastest(chosenInfo?.tag);
+      await _restartWithPick(selectIn: mainGroup, selectTag: target, onSwitched: notifySwitched);
       return;
     }
     final result = await ref.read(proxyRepositoryProvider).selectProxy(mainGroup, target).run();
     if (result.isRight()) {
       // the fastest is his newest pick: a reconnect must not bring the old server back
-      await _rememberFastest(target);
+      await _rememberFastest(chosenInfo?.tag);
+      notifySwitched();
       return;
     }
     // A select that did not answer says the core could not take the switch, not that the server is
     // bad. Same outcome as above instead of an error and leaving him on the dead one.
     loggy.warning("error switching to fastest: ${result.fold((err) => err, (_) => '')}");
-    await _rememberFastest(target);
-    await _restartWithPick(selectIn: mainGroup, selectTag: target);
+    await _rememberFastest(chosenInfo?.tag);
+    await _restartWithPick(selectIn: mainGroup, selectTag: target, onSwitched: notifySwitched);
   }
 
   /// The fastest is his newest pick: a reconnect must not bring the old server back.
-  Future<void> _rememberFastest(String tag) async {
-    await ref.read(sharedPreferencesProvider).value?.setString(kaserPickedTagPrefKey, tag);
+  /// Never store internal group tags like `lowest` or `balance` as a server pick.
+  Future<void> _rememberFastest(String? tag) async {
+    final prefs = ref.read(sharedPreferencesProvider).value;
+    if (prefs == null) return;
+    if (tag == null || tag.isEmpty || tag == lowestGroupTag || tag == balanceGroupTag) {
+      await prefs.remove(kaserPickedTagPrefKey);
+      return;
+    }
+    await prefs.setString(kaserPickedTagPrefKey, tag);
   }
 
   /// Brings the connection back with the pick he just made: the next connection applies it, which
   /// is the same road a switch away from a dead config takes. With [selectTag], the pick is then
   /// handed to the restarted core, once that core answers: a select sent before it does comes back
   /// "service not ready" and leaves him with nothing at all.
-  Future<void> _restartWithPick({String? selectIn, String? selectTag}) async {
+  Future<void> _restartWithPick({String? selectIn, String? selectTag, void Function()? onSwitched}) async {
     final profile = await ref.read(activeProfileProvider.future);
     if (profile == null) return;
     final connection = ref.read(connectionNotifierProvider.notifier);
@@ -285,12 +308,13 @@ class ActiveProxyNotifier extends _$ActiveProxyNotifier with AppLogger {
       await connection.mayConnect();
     }
     if (selectTag == null || selectIn == null) return;
-    await _selectWhenReady(selectIn, selectTag);
+    final ok = await _selectWhenReady(selectIn, selectTag);
+    if (ok) onSwitched?.call();
   }
 
   /// Waits for the restarted core to answer, then hands it [tag] in [groupTag]. Bounded, and a pick
   /// the core never took ends in a plain message rather than silence.
-  Future<void> _selectWhenReady(String groupTag, String tag) async {
+  Future<bool> _selectWhenReady(String groupTag, String tag) async {
     final core = ref.read(hiddifyCoreServiceProvider);
     final deadline = DateTime.now().add(const Duration(seconds: 30));
     var ready = false;
@@ -308,7 +332,7 @@ class ActiveProxyNotifier extends _$ActiveProxyNotifier with AppLogger {
     if (!ready) {
       loggy.warning("the restarted core never answered; [$tag] was not selected");
       _tellSwitchFailed();
-      return;
+      return false;
     }
     final answered = await ref
         .read(proxyRepositoryProvider)
@@ -319,17 +343,18 @@ class ActiveProxyNotifier extends _$ActiveProxyNotifier with AppLogger {
           return false;
         })
         .run();
-    if (answered) return;
+    if (answered) return true;
     // A call that did not answer is not a switch that failed: ask the group what it selected.
     final until = DateTime.now().add(const Duration(seconds: 3));
     while (DateTime.now().isBefore(until)) {
       final list = ref.read(mainOutboundsNotifierProvider).valueOrNull;
       final group = list?.items.where((g) => g.tag == groupTag).firstOrNull;
-      if (group?.selected == tag) return;
+      if (group?.selected == tag) return true;
       await Future<void>.delayed(const Duration(milliseconds: 100));
     }
     loggy.warning("the core did not take [$tag] after the restart");
     _tellSwitchFailed();
+    return false;
   }
 
   void _tellSwitchFailed() {
@@ -339,7 +364,7 @@ class ActiveProxyNotifier extends _$ActiveProxyNotifier with AppLogger {
 
   /// The answering config with the lowest ping in the same group as the picked one; null when the pick
   /// is a group itself, is in no group, or nothing in its group answers.
-  String? _fastestInPickGroup() {
+  OutboundInfo? _fastestInfoInPickGroup() {
     final list = ref.read(mainOutboundsNotifierProvider).valueOrNull;
     final main = list == null || list.items.isEmpty ? null : list.items.first;
     final picked = main == null || main.items.isEmpty ? null : main.items.first;
@@ -356,7 +381,7 @@ class ActiveProxyNotifier extends _$ActiveProxyNotifier with AppLogger {
     ];
     if (members.isEmpty) return null;
     members.sort((a, b) => a.urlTestDelay.compareTo(b.urlTestDelay));
-    return members.first.tag;
+    return members.first;
   }
 
   /// The group an outbound sits in. The panel names a config by what the list shows and the core

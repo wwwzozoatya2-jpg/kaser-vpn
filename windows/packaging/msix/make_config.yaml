@@ -1,6 +1,6 @@
 # Must equal a name reserved for the product in Partner Center (Product identity).
-display_name: Hiddify ProxyVPN
-publisher_display_name: Hiddify
+display_name: Kaser VPN
+publisher_display_name: Kaser VPN
 identity_name: Hiddify.App.Win
 msix_version: 5.9.15.0
 logo_path: windows\runner\resources\app_icon.ico

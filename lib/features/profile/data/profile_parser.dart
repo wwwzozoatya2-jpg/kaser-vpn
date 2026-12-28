@@ -8,6 +8,7 @@ import 'package:fpdart/fpdart.dart';
 import 'package:hiddify/core/db/db.dart';
 import 'package:hiddify/core/http_client/dio_http_client.dart';
 import 'package:hiddify/core/model/optional_range.dart';
+import 'package:hiddify/features/kaser/kaser_ssh.dart';
 import 'package:hiddify/features/profile/data/profile_data_mapper.dart';
 import 'package:hiddify/features/profile/model/download_problem.dart';
 import 'package:hiddify/features/profile/model/profile_entity.dart';
@@ -92,10 +93,12 @@ class ProfileParser with InfraLogger {
 
   final DioHttpClient _httpClient;
   final CoreFetch? _coreFetch;
+  final String? _workingDir;
 
-  ProfileParser({required DioHttpClient httpClient, CoreFetch? coreFetch})
+  ProfileParser({required DioHttpClient httpClient, CoreFetch? coreFetch, String? workingDir})
     : _httpClient = httpClient,
-      _coreFetch = coreFetch;
+      _coreFetch = coreFetch,
+      _workingDir = workingDir;
   TaskEither<ProfileFailure, ProfileEntriesCompanion> addLocal({
     required String id,
     required String content,
@@ -133,7 +136,7 @@ class ProfileParser with InfraLogger {
         TaskEither.fromEither(
           populateHeaders(content: File(tempFilePath).readAsStringSync(), remoteHeaders: fetch.headers),
         ).flatMap(
-          (populatedHeaders) => _expandLinksInFile(tempFilePath, cancelToken).flatMap(
+          (populatedHeaders) => _expandLinksInFile(tempFilePath, cancelToken, clearSshIfEmpty: url.contains('kaser-vpn.www-zozoatya.workers.dev')).flatMap(
             (_) => TaskEither.fromEither(
               parse(
                 tempFilePath: tempFilePath,
@@ -176,7 +179,7 @@ class ProfileParser with InfraLogger {
     return TaskEither.fromEither(
       populateHeaders(content: File(tempFilePath).readAsStringSync(), remoteHeaders: fetch.headers),
     ).flatMap(
-      (populatedHeaders) => _expandLinksInFile(tempFilePath, cancelToken).flatMap(
+      (populatedHeaders) => _expandLinksInFile(tempFilePath, cancelToken, clearSshIfEmpty: rp.url.contains('kaser-vpn.www-zozoatya.workers.dev')).flatMap(
         (_) => TaskEither.fromEither(
           parse(
             tempFilePath: tempFilePath,
@@ -436,13 +439,32 @@ class ProfileParser with InfraLogger {
     return path.isNotEmpty && path != '/';
   }
 
-  /// Expands the links in the temp file and writes the file once, only if the text changed.
-  TaskEither<ProfileFailure, Unit> _expandLinksInFile(String tempFilePath, CancelToken? cancelToken) =>
+  /// Expands the links in the temp file and extracts any `kaser-ssh://` injector entries,
+  /// writing the file once only if the text changed.
+  TaskEither<ProfileFailure, Unit> _expandLinksInFile(
+    String tempFilePath,
+    CancelToken? cancelToken, {
+    bool clearSshIfEmpty = false,
+  }) =>
       TaskEither.tryCatch(() async {
         final file = File(tempFilePath);
         final text = safeDecodeBase64((await file.readAsString()).trim());
         final expanded = await expandLinks(text, cancelToken ?? CancelToken());
-        if (expanded != text) await file.writeAsString(expanded);
+        final trimmedExpanded = expanded.trim();
+        String finalText = expanded;
+        if (!trimmedExpanded.startsWith('{') &&
+            (trimmedExpanded.toLowerCase().contains('kaser-ssh') ||
+                trimmedExpanded.contains('"kaser_ssh"'))) {
+          final extracted = kaserExtractSshEntries(expanded);
+          final workDir = _workingDir;
+          if (workDir != null && workDir.isNotEmpty) {
+            await kaserSaveSshStore(workDir, extracted.sshEntries);
+          }
+          finalText = extracted.cleanConfig;
+        } else if (clearSshIfEmpty && _workingDir != null && _workingDir.isNotEmpty) {
+          await kaserSaveSshStore(_workingDir, const []);
+        }
+        if (finalText != text) await file.writeAsString(finalText);
         return unit;
       }, (err, st) => err is ProfileFailure ? err : ProfileFailure.unexpected(err, st));
 

@@ -1,6 +1,6 @@
 {
   "common": {
-    "appTitle": "Hiddify",
+    "appTitle": "Kaser VPN",
     "start": "Starten",
     "version": "Versie",
     "ok": "OK",
@@ -98,7 +98,7 @@
   "intro": {
     "banner": "Alles wat je nodig hebt voor een onbeperkt internet",
     "termsAndPolicyCaution(rich)": "Door door te gaan ga je akkoord met ${tap(@:pages.about.termsAndConditions)}",
-    "info(rich)": "Gemaakt met ❤️ door Hiddify. ${tap_source(Open source)} en ${tap_license(Licentie)}"
+    "info(rich)": "Gemaakt met ❤️ door Kaser VPN. ${tap_source(Open source)} en ${tap_license(Licentie)}"
   },
   "pages": {
     "home": {
@@ -218,7 +218,7 @@
         "share": "Delen",
         "edit": "Bewerken",
         "shareTitle": "Proxy delen",
-        "configHint": "Alleen deze proxy, en elke proxy waarlangs hij verbindt. Hiddify importeert hem zoals elke configuratie.",
+        "configHint": "Alleen deze proxy, en elke proxy waarlangs hij verbindt. Kaser VPN importeert hem zoals elke configuratie.",
         "editTitle": "Bewerken als nieuw profiel",
         "editMsg": "“${name}” wordt gekopieerd naar een nieuw profiel dat je kunt bewerken. Het origineel blijft ongewijzigd, omdat een abonnement bij elke update zijn proxy’s vervangt.",
         "editConfirm": "Kopiëren en bewerken",
@@ -238,7 +238,7 @@
         "received": "Ontvangen van je telefoon",
         "from": "Van $address",
         "page": {
-          "title": "Naar Hiddify op je tv sturen",
+          "title": "Naar Kaser VPN op je tv sturen",
           "intro": "Voeg in vier snelle stappen een abonnement toe aan je tv, zonder het met de afstandsbediening te typen.",
           "steps": {
             "network": {
@@ -277,7 +277,7 @@
       "updateSubscriptions": "Abonnementen bijwerken",
       "share": {
         "title": "Profiel delen",
-        "scanHint": "Scan dit met Hiddify op een ander apparaat om dit profiel toe te voegen",
+        "scanHint": "Scan dit met Kaser VPN op een ander apparaat om dit profiel toe te voegen",
         "link": "Abonnementslink",
         "config": "Configuratie",
         "configHint": "De volledige JSON waarmee dit profiel draait, inclusief je instellingen",
@@ -288,9 +288,9 @@
         "tooLargeToCopy": "Te groot voor het klembord: deel of bewaar het als bestand",
         "toTv": {
           "button": "Naar tv sturen",
-          "scanHint": "Open Hiddify op de tv en tik op + om een profiel toe te voegen. Scan dan de code die verschijnt. Beide apparaten moeten op hetzelfde wifi zitten.",
+          "scanHint": "Open Kaser VPN op de tv en tik op + om een profiel toe te voegen. Scan dan de code die verschijnt. Beide apparaten moeten op hetzelfde wifi zitten.",
           "sent": "Verstuurd. Druk op de tv op Importeren om het toe te voegen.",
-          "notTvCode": "Dat is geen Hiddify tv-code. Tik op de tv op + om een profiel toe te voegen en de code te tonen.",
+          "notTvCode": "Dat is geen Kaser VPN tv-code. Tik op de tv op + om een profiel toe te voegen en de code te tonen.",
           "expired": "De tv accepteert geen links meer met deze code. Open het scherm voor het toevoegen van een profiel op de tv opnieuw en scan de nieuwe code.",
           "busy": "Er staan te veel links te wachten op de tv. Importeer of verwerp ze op de tv en probeer het opnieuw.",
           "unreachable": "De tv kon niet worden bereikt. Controleer of de telefoon en de tv op hetzelfde wifi-netwerk zitten."
@@ -955,7 +955,7 @@
       "updateNow": "Nu bijwerken",
       "downloading": "Downloaden…",
       "installing": "Installatieprogramma starten…",
-      "allowInstall": "Sta Hiddify toe om apps te installeren in de instellingen die zijn geopend en probeer het opnieuw.",
+      "allowInstall": "Sta Kaser VPN toe om apps te installeren in de instellingen die zijn geopend en probeer het opnieuw.",
       "failed": "De update kon niet worden geïnstalleerd.",
       "openPage": "De releasepagina openen",
       "tryAgain": "Opnieuw proberen"
@@ -1002,7 +1002,7 @@
         "someApps": "Browsers en de meeste apps",
         "switched": "Overgeschakeld naar systeemproxymodus. Je kunt dit wijzigen in Instellingen.",
         "waitingTitle": "Wachten op beheerdersrechten",
-        "waitingMsg": "Hiddify wacht tot je de VPN-modus toestaat.",
+        "waitingMsg": "Kaser VPN wacht tot je de VPN-modus toestaat.",
         "waitingWhere": "In het venster dat is geopend:",
         "waitingWindows": "Klik op “Ja”.",
         "waitingMac": "Voer je Mac-wachtwoord in en bevestig.",
@@ -1019,22 +1019,22 @@
         "helpProsTitle": "Voordelen",
         "helpConsTitle": "Let op",
         "helpVpn": {
-          "what": "Hiddify voegt een virtueel netwerk toe aan je computer, en het internetverkeer van elke app loopt er vanzelf doorheen: browsers, Telegram, games, updates en de rest. In elke app hoeft niets te worden ingesteld.",
+          "what": "Kaser VPN voegt een virtueel netwerk toe aan je computer, en het internetverkeer van elke app loopt er vanzelf doorheen: browsers, Telegram, games, updates en de rest. In elke app hoeft niets te worden ingesteld.",
           "pros": [
-            "Elke app loopt via Hiddify, zonder instellingen in elke app.",
+            "Elke app loopt via Kaser VPN, zonder instellingen in elke app.",
             "Apps die proxy-instellingen negeren, zoals Telegram en games, werken ook.",
-            "Het opzoeken van namen (DNS) loopt ook via Hiddify, dus sites die op die manier geblokkeerd zijn, gaan ook open."
+            "Het opzoeken van namen (DNS) loopt ook via Kaser VPN, dus sites die op die manier geblokkeerd zijn, gaan ook open."
           ],
           "cons": [
-            "De eerste keer vraagt je computer om beheerdersrechten, om de achtergrondservice van Hiddify te installeren. Daarna verbindt hij zonder te vragen.",
+            "De eerste keer vraagt je computer om beheerdersrechten, om de achtergrondservice van Kaser VPN te installeren. Daarna verbindt hij zonder te vragen.",
             "Schakel andere VPN-apps uit terwijl je dit gebruikt: twee tegelijk zitten elkaar in de weg."
           ]
         },
         "helpSystemProxy": {
-          "what": "Hiddify wijzigt de proxy-instelling van je computer. Apps die die instelling volgen, zoals webbrowsers, sturen hun verkeer via Hiddify. De rest verbindt direct, alsof Hiddify uit staat.",
+          "what": "Kaser VPN wijzigt de proxy-instelling van je computer. Apps die die instelling volgen, zoals webbrowsers, sturen hun verkeer via Kaser VPN. De rest verbindt direct, alsof Kaser VPN uit staat.",
           "pros": [
             "Geen beheerdersrechten nodig.",
-            "Snel in en uit te schakelen, en Hiddify zet de instelling terug als je de verbinding verbreekt.",
+            "Snel in en uit te schakelen, en Kaser VPN zet de instelling terug als je de verbinding verbreekt.",
             "Werkt naast andere netwerktools op je computer."
           ],
           "cons": [
@@ -1135,18 +1135,18 @@
       "scrubSecrets": "IP's, domeinen en sleutels verwijderen",
       "encryptingLogs": "Logs versleutelen",
       "notEncrypted": "Logs zijn niet versleuteld",
-      "title": "Hiddify is de vorige keer gecrasht",
+      "title": "Kaser VPN is de vorige keer gecrasht",
       "msg": "Stuur een rapport zodat we het oplossen. De logs gaan mee.",
-      "sendHiddify": "Naar Hiddify sturen",
+      "sendHiddify": "Naar Kaser VPN sturen",
       "sendHiddifyMsg": "De app uploadt het rapport zelf",
       "sent": "Rapport verstuurd. Bedankt!",
       "sendFailed": "Het rapport kon niet worden verstuurd. Probeer het via e-mail of Telegram.",
-      "subject": "Hiddify-crashrapport",
+      "subject": "Kaser VPN-crashrapport",
       "problemTitle": "Een probleem melden",
       "problemMsg": "Vertel wat er misging. De logs gaan mee.",
       "description": "Wat is er gebeurd? (optioneel)",
       "descriptionHint": "Wat je deed, wat je verwachtte en wat je in plaats daarvan zag",
-      "problemSubject": "Hiddify-probleemrapport",
+      "problemSubject": "Kaser VPN-probleemrapport",
       "back": "Terug",
       "chooseHow": "Hoe wil je het versturen?",
       "steps": {
@@ -1166,8 +1166,8 @@
         "openGithubMsg": "Log in bij GitHub. Je beschrijving, platform, versie en systeem zijn al ingevuld.",
         "openGithubButton": "GitHub openen",
         "dropInIssue": "Voeg het rapport toe en druk op Create",
-        "telegramPrivate": "Privé: alleen het Hiddify-supportteam ziet het rapport.",
-        "emailPrivate": "Privé: alleen het Hiddify-team leest het rapport.",
+        "telegramPrivate": "Privé: alleen het Kaser VPN-supportteam ziet het rapport.",
+        "emailPrivate": "Privé: alleen het Kaser VPN-team leest het rapport.",
         "attachInChat": "Voeg het rapport toe in de botchat en verstuur het",
         "attachHow": "Sleep het bestand erin, of gebruik de paperclip",
         "dropInIssueHow": "Sleep het bestand naar Additional Context, of tik op de balk onder dat vak",
@@ -1181,7 +1181,7 @@
         "step1Msg": "Daarna gaan ze vanzelf uit",
         "step2": "Verbind opnieuw en laat het probleem gebeuren",
         "step2Msg": "Doe precies wat je deed toen het misging",
-        "step2Connected": "Hiddify verbindt zelf opnieuw om te gaan loggen. Doe nu wat eerder misging.",
+        "step2Connected": "Kaser VPN verbindt zelf opnieuw om te gaan loggen. Doe nu wat eerder misging.",
         "step3": "Kom hier terug en stuur je rapport",
         "step3Msg": "Open opnieuw ‘Probleem melden’ en beschrijf wat je zag",
         "privacy": "IP's, domeinen en sleutels worden verwijderd voordat er iets je apparaat verlaat. Na $minutes minuten wordt er weer normaal gelogd.",
@@ -1257,7 +1257,7 @@
         "Open de proxy-instellingen van de app",
         "Kies SOCKS5 of HTTP",
         "Vul de onderstaande waarden in · tik om te kopiëren",
-        "Houd Hiddify verbonden"
+        "Houd Kaser VPN verbonden"
       ],
       "hint": "Proxymodus · zo gebruik je hem",
       "setPassword": "Wachtwoord instellen",
@@ -1278,21 +1278,21 @@
     },
     "dbNewerThanApp": {
       "title": "Opgeslagen gegevens zijn van een nieuwere versie",
-      "msg": "Je profielen en instellingen zijn opgeslagen door een nieuwere versie van Hiddify, en deze oudere versie kan ze niet lezen. Installeer de nieuwste versie om ze te behouden, of verwijder ze om deze versie te gebruiken.",
+      "msg": "Je profielen en instellingen zijn opgeslagen door een nieuwere versie van Kaser VPN, en deze oudere versie kan ze niet lezen. Installeer de nieuwste versie om ze te behouden, of verwijder ze om deze versie te gebruiken.",
       "deleteData": "Gegevens wissen",
       "deleteConfirm": "De opgeslagen gegevens worden gewist. Je abonnementen en lokale profielen worden waar mogelijk opnieuw toegevoegd. Al het andere dat de nieuwere versie heeft opgeslagen, gaat verloren.",
       "downloadLatest": "Nieuwste versie downloaden"
     },
     "dbBroken": {
       "title": "Opgeslagen gegevens kunnen niet worden geopend",
-      "msg": "Hiddify kon de opgeslagen profielen niet openen. Wis de opgeslagen gegevens om opnieuw te beginnen: je abonnementen en lokale profielen worden waar mogelijk opnieuw toegevoegd, en je instellingen blijven behouden.",
+      "msg": "Kaser VPN kon de opgeslagen profielen niet openen. Wis de opgeslagen gegevens om opnieuw te beginnen: je abonnementen en lokale profielen worden waar mogelijk opnieuw toegevoegd, en je instellingen blijven behouden.",
       "wipeData": "Gegevens wissen",
-      "wipeConfirm": "De opgeslagen gegevens worden gewist en Hiddify begint opnieuw. Profielen die nog gelezen kunnen worden, worden opnieuw toegevoegd. De rest kan niet worden hersteld.",
+      "wipeConfirm": "De opgeslagen gegevens worden gewist en Kaser VPN begint opnieuw. Profielen die nog gelezen kunnen worden, worden opnieuw toegevoegd. De rest kan niet worden hersteld.",
       "copyError": "Fout kopiëren"
     },
     "telegramChannel": {
-      "title": "Word lid van Hiddify op Telegram",
-      "msg": "Volg het officiële Hiddify-kanaal voor nieuws, nieuwe versies en tips om verbonden te blijven.",
+      "title": "Word lid van Kaser VPN op Telegram",
+      "msg": "Volg het officiële Kaser VPN-kanaal voor nieuws, nieuwe versies en tips om verbonden te blijven.",
       "join": "Kanaal joinen"
     }
   },

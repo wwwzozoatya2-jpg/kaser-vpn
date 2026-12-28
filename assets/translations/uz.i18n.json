@@ -1,6 +1,6 @@
 {
   "common": {
-    "appTitle": "Hiddify",
+    "appTitle": "Kaser VPN",
     "start": "Boshlash",
     "version": "Versiya",
     "ok": "OK",
@@ -98,7 +98,7 @@
   "intro": {
     "banner": "Cheklovsiz internet uchun kerak bo‘lgan hamma narsa",
     "termsAndPolicyCaution(rich)": "Davom etish orqali siz ${tap(@:pages.about.termsAndConditions)} bilan rozi bo‘lasiz",
-    "info(rich)": "Hiddify tomonidan ❤️ bilan yaratilgan. ${tap_source(Ochiq manba)} va ${tap_license(Litsenziya)}"
+    "info(rich)": "Kaser VPN tomonidan ❤️ bilan yaratilgan. ${tap_source(Ochiq manba)} va ${tap_license(Litsenziya)}"
   },
   "pages": {
     "home": {
@@ -218,7 +218,7 @@
         "share": "Ulashish",
         "edit": "Tahrirlash",
         "shareTitle": "Proksini ulashish",
-        "configHint": "Faqat shu proksi va u ulanadigan boshqa proksilar. Hiddify uni oddiy konfiguratsiya kabi import qiladi.",
+        "configHint": "Faqat shu proksi va u ulanadigan boshqa proksilar. Kaser VPN uni oddiy konfiguratsiya kabi import qiladi.",
         "editTitle": "Yangi profil sifatida tahrirlash",
         "editMsg": "“${name}” tahrirlash mumkin bo‘lgan yangi profilga nusxalanadi. Asl profil o‘zgarmaydi, chunki obuna har safar yangilanganda proksilarini almashtiradi.",
         "editConfirm": "Nusxalash va tahrirlash",
@@ -238,7 +238,7 @@
         "received": "Telefoningizdan qabul qilindi",
         "from": "$address manzilidan",
         "page": {
-          "title": "Televizoringizdagi Hiddify’ga yuborish",
+          "title": "Televizoringizdagi Kaser VPN’ga yuborish",
           "intro": "Obunani pult bilan yozib o‘tirmasdan, televizoringizga to‘rt oddiy qadamda qo‘shing.",
           "steps": {
             "network": {
@@ -277,7 +277,7 @@
       "updateSubscriptions": "Obunalarni yangilash",
       "share": {
         "title": "Profilni ulashish",
-        "scanHint": "Bu profilni qo‘shish uchun uni boshqa qurilmadagi Hiddify bilan skanerlang",
+        "scanHint": "Bu profilni qo‘shish uchun uni boshqa qurilmadagi Kaser VPN bilan skanerlang",
         "link": "Obuna havolasi",
         "config": "Konfiguratsiya",
         "configHint": "Bu profil ishlaydigan to‘liq JSON, sozlamalaringiz bilan birga",
@@ -288,9 +288,9 @@
         "tooLargeToCopy": "Vaqtinchalik xotira uchun juda katta: uni fayl sifatida ulashing yoki saqlang",
         "toTv": {
           "button": "Televizorga yuborish",
-          "scanHint": "Televizorda Hiddify’ni oching va profil qo‘shish uchun + tugmasini bosing, so‘ng ko‘rsatilgan kodni skanerlang. Ikkala qurilma bir xil Wi-Fi’da bo‘lishi kerak.",
+          "scanHint": "Televizorda Kaser VPN’ni oching va profil qo‘shish uchun + tugmasini bosing, so‘ng ko‘rsatilgan kodni skanerlang. Ikkala qurilma bir xil Wi-Fi’da bo‘lishi kerak.",
           "sent": "Yuborildi. Qo‘shish uchun televizorda “Import qilish” tugmasini bosing.",
-          "notTvCode": "Bu Hiddify televizor kodi emas. Uni ko‘rsatish uchun televizorda profil qo‘shish uchun + tugmasini bosing.",
+          "notTvCode": "Bu Kaser VPN televizor kodi emas. Uni ko‘rsatish uchun televizorda profil qo‘shish uchun + tugmasini bosing.",
           "expired": "Televizor bu kod bilan endi havola qabul qilmaydi. Televizorda profil qo‘shish oynasini qayta oching va yangi kodni skanerlang.",
           "busy": "Televizorda juda ko‘p havola kutmoqda. Ularni televizorda import qiling yoki bekor qiling, so‘ng qayta urinib ko‘ring.",
           "unreachable": "Televizorga yetib bo‘lmadi. Telefon va televizor bir xil Wi-Fi tarmog‘ida ekanini tekshiring."
@@ -955,7 +955,7 @@
       "updateNow": "Hozir yangilash",
       "downloading": "Yuklab olinmoqda…",
       "installing": "O‘rnatuvchi ishga tushmoqda…",
-      "allowInstall": "Ochilgan sozlamalarda Hiddify’ga ilovalarni o‘rnatishga ruxsat bering, so‘ng qayta urinib ko‘ring.",
+      "allowInstall": "Ochilgan sozlamalarda Kaser VPN’ga ilovalarni o‘rnatishga ruxsat bering, so‘ng qayta urinib ko‘ring.",
       "failed": "Yangilanishni o‘rnatib bo‘lmadi.",
       "openPage": "Reliz sahifasini ochish",
       "tryAgain": "Qayta urinib ko‘rish"
@@ -1002,7 +1002,7 @@
         "someApps": "Brauzerlar va ko‘pchilik ilovalar",
         "switched": "Tizim proksisi rejimiga o‘tildi. Buni Sozlamalarda o‘zgartirishingiz mumkin.",
         "waitingTitle": "Administrator ruxsati kutilmoqda",
-        "waitingMsg": "Hiddify VPN rejimiga ruxsat berishingizni kutmoqda.",
+        "waitingMsg": "Kaser VPN VPN rejimiga ruxsat berishingizni kutmoqda.",
         "waitingWhere": "Ochilgan oynada:",
         "waitingWindows": "“Yes” tugmasini bosing.",
         "waitingMac": "Mac parolingizni kiriting va tasdiqlang.",
@@ -1019,22 +1019,22 @@
         "helpProsTitle": "Yaxshi tomonlari",
         "helpConsTitle": "Esda tuting",
         "helpVpn": {
-          "what": "Hiddify kompyuteringizga virtual tarmoq qo‘shadi va har bir ilovaning internet trafigi o‘z-o‘zidan u orqali o‘tadi: brauzerlar, Telegram, o‘yinlar, yangilanishlar va boshqalar. Har bir ilovada hech narsa sozlash shart emas.",
+          "what": "Kaser VPN kompyuteringizga virtual tarmoq qo‘shadi va har bir ilovaning internet trafigi o‘z-o‘zidan u orqali o‘tadi: brauzerlar, Telegram, o‘yinlar, yangilanishlar va boshqalar. Har bir ilovada hech narsa sozlash shart emas.",
           "pros": [
-            "Har bir ilova Hiddify orqali o‘tadi, har bir ilovada sozlash shart emas.",
+            "Har bir ilova Kaser VPN orqali o‘tadi, har bir ilovada sozlash shart emas.",
             "Proksi sozlamalariga e’tibor bermaydigan ilovalar, masalan Telegram va o‘yinlar ham ishlaydi.",
-            "Nomlarni aniqlash (DNS) ham Hiddify orqali o‘tadi, shuning uchun shu yo‘l bilan bloklangan saytlar ham ochiladi."
+            "Nomlarni aniqlash (DNS) ham Kaser VPN orqali o‘tadi, shuning uchun shu yo‘l bilan bloklangan saytlar ham ochiladi."
           ],
           "cons": [
-            "Birinchi marta kompyuteringiz Hiddify’ning fon xizmatini o‘rnatish uchun administrator ruxsatini so‘raydi. Shundan keyin so‘ramasdan ulanadi.",
+            "Birinchi marta kompyuteringiz Kaser VPN’ning fon xizmatini o‘rnatish uchun administrator ruxsatini so‘raydi. Shundan keyin so‘ramasdan ulanadi.",
             "Undan foydalanayotganda boshqa VPN ilovalarini o‘chiring: ikkitasi birga bir-biriga xalaqit beradi."
           ]
         },
         "helpSystemProxy": {
-          "what": "Hiddify kompyuteringizdagi proksi sozlamasini o‘zgartiradi. Shu sozlamaga amal qiladigan ilovalar, masalan veb-brauzerlar, trafigini Hiddify orqali yuboradi; qolganlari Hiddify o‘chiqdagidek to‘g‘ridan-to‘g‘ri ulanadi.",
+          "what": "Kaser VPN kompyuteringizdagi proksi sozlamasini o‘zgartiradi. Shu sozlamaga amal qiladigan ilovalar, masalan veb-brauzerlar, trafigini Kaser VPN orqali yuboradi; qolganlari Kaser VPN o‘chiqdagidek to‘g‘ridan-to‘g‘ri ulanadi.",
           "pros": [
             "Administrator ruxsati kerak emas.",
-            "Tez yoqiladi va o‘chadi, ulanishni uzganingizda Hiddify sozlamani joyiga qaytaradi.",
+            "Tez yoqiladi va o‘chadi, ulanishni uzganingizda Kaser VPN sozlamani joyiga qaytaradi.",
             "Kompyuteringizdagi boshqa tarmoq vositalari bilan birga ishlaydi."
           ],
           "cons": [
@@ -1135,18 +1135,18 @@
       "scrubSecrets": "IP, domen va kalitlar olib tashlanmoqda",
       "encryptingLogs": "Loglar shifrlanmoqda",
       "notEncrypted": "Loglar shifrlanmagan",
-      "title": "Hiddify oxirgi safar ishdan chiqdi",
+      "title": "Kaser VPN oxirgi safar ishdan chiqdi",
       "msg": "Tuzatishimiz uchun hisobot yuboring. Loglar ham qoʻshiladi.",
-      "sendHiddify": "Hiddify'ga yuborish",
+      "sendHiddify": "Kaser VPN'ga yuborish",
       "sendHiddifyMsg": "Ilova hisobotni oʻzi yuklaydi",
       "sent": "Hisobot yuborildi. Rahmat!",
       "sendFailed": "Hisobotni yuborib boʻlmadi. Uning oʻrniga email yoki Telegram'ni sinab koʻring.",
-      "subject": "Hiddify ishdan chiqish hisoboti",
+      "subject": "Kaser VPN ishdan chiqish hisoboti",
       "problemTitle": "Muammo haqida xabar berish",
       "problemMsg": "Nima notoʻgʻri ketganini ayting. Loglar ham qoʻshiladi.",
       "description": "Nima boʻldi? (ixtiyoriy)",
       "descriptionHint": "Nima qildingiz, nimani kutgandingiz, uning oʻrniga nimani koʻrdingiz",
-      "problemSubject": "Hiddify muammo hisoboti",
+      "problemSubject": "Kaser VPN muammo hisoboti",
       "back": "Orqaga",
       "chooseHow": "Qanday yubormoqchisiz?",
       "steps": {
@@ -1166,8 +1166,8 @@
         "openGithubMsg": "GitHub'ga kiring. Tavsifingiz, platforma, versiya va tizim maʼlumotlari toʻldirilgan.",
         "openGithubButton": "GitHub'ni ochish",
         "dropInIssue": "Hisobotni biriktirib, Create ni bosing",
-        "telegramPrivate": "Maxfiy: hisobotni faqat Hiddify yordam jamoasi koʻradi.",
-        "emailPrivate": "Maxfiy: hisobotni faqat Hiddify jamoasi oʻqiydi.",
+        "telegramPrivate": "Maxfiy: hisobotni faqat Kaser VPN yordam jamoasi koʻradi.",
+        "emailPrivate": "Maxfiy: hisobotni faqat Kaser VPN jamoasi oʻqiydi.",
         "attachInChat": "Hisobotni bot chatiga biriktirib, yuboring",
         "attachHow": "Faylni ichiga torting yoki skrepka belgisidan foydalaning",
         "dropInIssueHow": "Faylni Additional Context maydoniga torting yoki shu maydon ostidagi chiziqni bosing",
@@ -1181,7 +1181,7 @@
         "step1Msg": "Keyin oʻzi oʻchadi",
         "step2": "Qayta ulaning va muammoni takrorlang",
         "step2Msg": "Xato boʻlgan paytdagidek aynan shuni qiling",
-        "step2Connected": "Yozishni boshlash uchun Hiddify oʻzi qayta ulanadi. Endi avval xato boʻlgan amalni takrorlang.",
+        "step2Connected": "Yozishni boshlash uchun Kaser VPN oʻzi qayta ulanadi. Endi avval xato boʻlgan amalni takrorlang.",
         "step3": "Bu yerga qaytib, hisobotni yuboring",
         "step3Msg": "«Muammo haqida xabar berish»ni yana oching va nimani koʻrganingizni yozing",
         "privacy": "Qurilmangizdan biror narsa chiqishidan oldin IP, domen va kalitlar olib tashlanadi. $minutes daqiqadan soʻng loglar odatiy holatga qaytadi.",
@@ -1257,7 +1257,7 @@
         "Ilovaning proksi sozlamalarini oching",
         "SOCKS5 yoki HTTP’ni tanlang",
         "Quyidagi qiymatlarni kiriting · nusxalash uchun bosing",
-        "Hiddify’ni ulangan holda qoldiring"
+        "Kaser VPN’ni ulangan holda qoldiring"
       ],
       "hint": "Proksi rejimi · qanday foydalanish",
       "setPassword": "Parol o‘rnatish",
@@ -1278,21 +1278,21 @@
     },
     "dbNewerThanApp": {
       "title": "Saqlangan ma’lumotlar yangiroq versiyadan",
-      "msg": "Profillaringiz va sozlamalaringiz Hiddify’ning yangiroq versiyasi tomonidan saqlangan, bu eski versiya ularni o‘qiy olmaydi. Ularni saqlab qolish uchun eng so‘nggi versiyani o‘rnating yoki bu versiyadan foydalanish uchun ularni o‘chirib tashlang.",
+      "msg": "Profillaringiz va sozlamalaringiz Kaser VPN’ning yangiroq versiyasi tomonidan saqlangan, bu eski versiya ularni o‘qiy olmaydi. Ularni saqlab qolish uchun eng so‘nggi versiyani o‘rnating yoki bu versiyadan foydalanish uchun ularni o‘chirib tashlang.",
       "deleteData": "Ma’lumotlarni tozalash",
       "deleteConfirm": "Saqlangan ma’lumotlar tozalanadi. Obunalaringiz va mahalliy profillaringiz imkon qadar qayta qo‘shiladi; yangiroq versiya saqlagan boshqa hamma narsa yo‘qoladi.",
       "downloadLatest": "Eng so‘nggi versiyani yuklab olish"
     },
     "dbBroken": {
       "title": "Saqlangan ma’lumotlarni ochib bo‘lmadi",
-      "msg": "Hiddify saqlangan profillarini ocha olmadi. Qaytadan boshlash uchun saqlangan ma’lumotlarni tozalang: obunalaringiz va mahalliy profillaringiz imkon qadar qayta qo‘shiladi, sozlamalaringiz saqlanadi.",
+      "msg": "Kaser VPN saqlangan profillarini ocha olmadi. Qaytadan boshlash uchun saqlangan ma’lumotlarni tozalang: obunalaringiz va mahalliy profillaringiz imkon qadar qayta qo‘shiladi, sozlamalaringiz saqlanadi.",
       "wipeData": "Ma’lumotlarni tozalash",
-      "wipeConfirm": "Saqlangan ma’lumotlar tozalanadi va Hiddify qaytadan boshlanadi. O‘qib bo‘ladigan profillar qayta qo‘shiladi; qolganini tiklab bo‘lmaydi.",
+      "wipeConfirm": "Saqlangan ma’lumotlar tozalanadi va Kaser VPN qaytadan boshlanadi. O‘qib bo‘ladigan profillar qayta qo‘shiladi; qolganini tiklab bo‘lmaydi.",
       "copyError": "Xatoni nusxalash"
     },
     "telegramChannel": {
-      "title": "Telegram’da Hiddify’ga qo‘shiling",
-      "msg": "Yangiliklar, yangi versiyalar va aloqada qolish bo‘yicha maslahatlar uchun Hiddify’ning rasmiy kanaliga obuna bo‘ling.",
+      "title": "Telegram’da Kaser VPN’ga qo‘shiling",
+      "msg": "Yangiliklar, yangi versiyalar va aloqada qolish bo‘yicha maslahatlar uchun Kaser VPN’ning rasmiy kanaliga obuna bo‘ling.",
       "join": "Kanalga qo‘shilish"
     }
   },

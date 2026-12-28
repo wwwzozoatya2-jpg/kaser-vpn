@@ -13,11 +13,11 @@ import 'package:hiddify/core/notification/in_app_notification_controller.dart';
 import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
 import 'package:hiddify/core/utils/proxy_secret.dart';
 import 'package:hiddify/core/widget/shimmer_skeleton.dart';
+import 'package:hiddify/features/kaser/kaser_lan_proxy_sheet.dart';
 import 'package:hiddify/features/profile/add/phone_import/phone_import_notifier.dart';
 import 'package:hiddify/features/profile/add/phone_import/send_to_tv.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/gen/assets.gen.dart';
-import 'package:hiddify/hiddifycore/hiddify_core_service_provider.dart';
 import 'package:hiddify/singbox/model/singbox_config_enum.dart';
 import 'package:hiddify/utils/platform_utils.dart';
 import 'package:hiddify/utils/uri_utils.dart';
@@ -107,7 +107,7 @@ class ShareProfileDialog extends HookConsumerWidget {
   final String? configHint;
 
   /// Shows the configuration as a QR code, without its indentation, when it is at most
-  /// [maxQrChars] long: Hiddify's scanner imports it like a pasted config.
+  /// [maxQrChars] long: the app's scanner imports it like a pasted config.
   final bool configQr;
 
   /// The most a QR code holds that a phone camera still reads well.
@@ -298,7 +298,7 @@ class ShareProfileDialog extends HookConsumerWidget {
   };
 }
 
-/// Sends [link] to Hiddify on a TV on the same network: scans the code the TV shows in its add
+/// Sends [link] to the app on a TV on the same network: scans the code the TV shows in its add
 /// profile sheet, then sends the link to it, where the TV user imports it.
 class _SendToTv extends HookConsumerWidget {
   const _SendToTv(this.link);
@@ -478,80 +478,28 @@ class ProxyDialog extends HookConsumerWidget {
   }
 }
 
-/// What another device on the local network needs to use the shared proxy: a code to scan, and the
-/// values to enter by hand. It opens at once and looks up this device's local IP while open. The
-/// network's port always asks for the password.
-class LanSharingQrDialog extends HookConsumerWidget {
+/// Every Proxy-style LAN proxy sharing dialog (replaces the old password-protected SOCKS5 QR modal).
+class LanSharingQrDialog extends StatelessWidget {
   const LanSharingQrDialog({super.key, this.header});
 
   final Widget? header;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final t = ref.watch(translationsProvider).requireValue;
-    final theme = Theme.of(context);
-    // One lookup per opening. The time limit keeps a core that never answers from leaving the
-    // dialog loading forever.
-    final lookup = useFuture(
-      useMemoized(() => _findLanIp(ref).timeout(const Duration(seconds: 10), onTimeout: () => null)),
-    );
-    // Null while the lookup runs. A lookup that ends without an address gets 127.0.0.1, the same
-    // answer the core gives when this device has no local network.
-    final ip = lookup.connectionState == ConnectionState.done ? (lookup.data ?? InternetAddress.loopbackIPv4) : null;
-    // the network has a port of its own, apart from this device's
-    final port = ref.watch(ConfigOptions.lanSharingPort);
-    final secret = ref.watch(ConfigOptions.lanSharingPassword);
-    final shared = ref.watch(ConfigOptions.allowConnectionFromLan);
-    Future<void> turnOn() => ref.read(ConfigOptions.allowConnectionFromLan.notifier).update(true);
-    // The device that scans would reach itself at 127.0.0.1, so that gets no code and no link.
-    final host = ip == null || ip.isLoopback ? null : ip.address;
-    const name = QrCodeDialogConst.lanProfileName;
-    final link = host == null ? null : 'socks://${_userInfo(secret)}$host:$port#$name';
-
-    final content = Column(
-      children: [
-        if (link != null) _QrCode('#profile-title: $name\n$link') else _QrPlaceholder(loading: ip == null),
-        const Gap(10),
-        Text(
-          t.dialogs.qrCode.lanLine,
-          style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-          textAlign: TextAlign.center,
+  Widget build(BuildContext context) {
+    return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 520, maxHeight: 760),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (header case final header?)
+              Padding(padding: const EdgeInsets.fromLTRB(16, 16, 16, 4), child: header),
+            const Flexible(child: KaserLanProxySheet(isDialog: true)),
+          ],
         ),
-        const Gap(14),
-        _ProxyFields(
-          hostLabel: t.dialogs.qrCode.ip,
-          host: ip?.address,
-          port: port,
-          onPortSaved: ref.read(ConfigOptions.lanSharingPort.notifier).update,
-          // one the user removed in the settings leaves the port open to the whole network
-          password: secret.isEmpty ? null : secret,
-          onSetPassword: () => ref.read(ConfigOptions.lanSharingPassword.notifier).update(generateProxySecret()),
-        ),
-      ],
-    );
-
-    return _ProxyDialogFrame(
-      header: header,
-      links: host == null ? null : (telegram: _telegramLink(host, port, secret), full: link!),
-      // while it is off there is no link to copy
-      copyLink: shared,
-      children: [
-        if (shared)
-          content
-        else
-          // what turning it on gives, faint and out of reach, under the button that does it
-          Stack(
-            alignment: Alignment.center,
-            children: [
-              Opacity(opacity: .25, child: IgnorePointer(child: content)),
-              FilledButton.icon(
-                onPressed: turnOn,
-                icon: const Icon(Icons.power_settings_new_rounded, size: 18),
-                label: Text(t.dialogs.localProxy.turnOnSharing),
-              ),
-            ],
-          ),
-      ],
+      ),
     );
   }
 }
@@ -570,7 +518,7 @@ class LocalProxyDialog extends ConsumerWidget {
     final t = ref.watch(translationsProvider).requireValue;
     final port = ref.watch(ConfigOptions.mixedPort);
     final auth = ref.watch(ConfigOptions.localProxyAuth);
-    // the one secret of the user "hiddify", shared with the local network's port
+    // local proxy runs unauthenticated by default on loopback; optional password has no forced brand username
     final secret = ref.watch(ConfigOptions.lanSharingPassword);
     // the local port asks for the secret only while the user has it ask
     final asked = auth ? secret : '';
@@ -727,7 +675,7 @@ class _ProxyFields extends HookConsumerWidget {
     final editing = useState<_Field?>(null);
     final host = this.host;
     final password = this.password;
-    const username = 'hiddify';
+    const username = 'proxy';
 
     Widget editor(_Field field) => _FieldEditor(
       label: field == _Field.port ? t.dialogs.qrCode.port : t.dialogs.qrCode.password,
@@ -828,14 +776,14 @@ class _ProxyFields extends HookConsumerWidget {
   }
 }
 
-/// A link that adds the proxy to Telegram, with the user and [secret] when there is one.
+/// A link that adds the proxy to Telegram, with optional auth only when explicitly set.
 String _telegramLink(String host, int port, String secret) => Uri(
   scheme: 'tg',
   host: 'socks',
   queryParameters: {
     'server': host,
     'port': '$port',
-    if (secret.isNotEmpty) ...{'user': 'hiddify', 'pass': secret},
+    if (secret.isNotEmpty) ...{'user': 'proxy', 'pass': secret},
   },
 ).toString();
 
@@ -1050,14 +998,8 @@ class _Steps extends StatelessWidget {
   }
 }
 
-/// The user and secret of a socks link, or none when the proxy has no secret.
-String _userInfo(String secret) => secret.isEmpty ? '' : 'hiddify:${Uri.encodeComponent(secret)}@';
-
-/// This device's address on the local network as the core reports it, or null if the core can't say.
-Future<InternetAddress?> _findLanIp(WidgetRef ref) async {
-  final result = await ref.read(hiddifyCoreServiceProvider).getLANIP().run();
-  return result.fold((_) => null, (r) => InternetAddress.tryParse(r.ip));
-}
+/// The user and secret of a socks link, or none when the proxy has no secret (default).
+String _userInfo(String secret) => secret.isEmpty ? '' : 'proxy:${Uri.encodeComponent(secret)}@';
 
 class _QrCode extends StatelessWidget {
   const _QrCode(this.data, {this.size = QrCodeDialogConst.qrBoxSize});

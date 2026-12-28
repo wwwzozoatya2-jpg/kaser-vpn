@@ -446,12 +446,12 @@ const ADMIN_HTML = `<!DOCTYPE html>
   .section-title { font-size:15px; font-weight:700; color:var(--txt); margin:0 0 4px; }
   .section-sub { font-size:12px; color:var(--dim); margin:0 0 12px; }
 
-  textarea, input[type=text], input[type=password], input[type=search] {
+  textarea, input[type=text], input[type=password], input[type=search], input[type=number], select {
     width:100%; min-width:0; background:var(--input); color:var(--txt); border:1px solid var(--line);
     border-radius:10px; padding:9px 11px; font-size:14px; font-family:inherit; outline:none;
     transition: border-color .15s ease, box-shadow .15s ease;
   }
-  textarea:focus, input[type=text]:focus, input[type=password]:focus, input[type=search]:focus {
+  textarea:focus, input[type=text]:focus, input[type=password]:focus, input[type=search]:focus, input[type=number]:focus, select:focus {
     border-color:var(--green); box-shadow:0 0 0 2px rgba(30,215,96,.15);
   }
   textarea { min-height:92px; direction:ltr; text-align:left; font-family:ui-monospace,SFMono-Regular,Consolas,monospace; font-size:12px; resize:vertical; line-height:1.5; }
@@ -550,6 +550,7 @@ const ADMIN_HTML = `<!DOCTYPE html>
   .p-trojan { background:var(--amber-dim); color:var(--amber); border-color:rgba(240,201,74,.35); }
   .p-ss, .p-ssr { background:var(--green-dim); color:var(--green); border-color:rgba(30,215,96,.35); }
   .p-ssh { background:var(--red-dim); color:var(--red); border-color:rgba(255,92,92,.35); }
+  .p-kaser-ssh { background:rgba(245,158,11,.15); color:#fbbf24; border-color:rgba(245,158,11,.35); }
   .p-other { background:var(--card2); color:var(--dim); border-color:var(--line2); }
   .cfg-group { min-width:0; }
   .cfg-group input { padding:7px 9px; font-size:13px; border-radius:8px; }
@@ -603,6 +604,22 @@ const ADMIN_HTML = `<!DOCTYPE html>
     box-shadow:0 20px 50px rgba(0,0,0,.55);
   }
   .modal h3 { margin:0 0 12px; font-size:16px; color:var(--green); }
+  .modal.wide { max-width:640px; }
+  .ssh-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .ssh-grid-3 { display:grid; grid-template-columns:2fr 1fr; gap:10px; }
+  .ssh-sec { margin:10px 0; padding:12px; border:1px solid var(--line); border-radius:12px; background:rgba(255,255,255,.02); }
+  .ssh-sec-title { font-size:12px; font-weight:700; color:var(--amber); margin-bottom:8px; display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  .ssh-check { display:inline-flex; align-items:center; gap:8px; font-size:13px; color:var(--txt); cursor:pointer; user-select:none; }
+  .ssh-check input[type=checkbox] { width:16px; height:16px; margin:0; accent-color:var(--green); }
+  .ssh-btn { background:rgba(245,158,11,.15); color:#fbbf24; border:1px solid rgba(245,158,11,.4); }
+  .ssh-btn:hover:not(:disabled) { background:rgba(245,158,11,.24); }
+  .tok-chip { padding:3px 8px; border-radius:7px; font-size:11px; font-family:ui-monospace,Consolas,monospace; direction:ltr; background:var(--input); border:1px solid var(--line2); color:var(--cyan); cursor:pointer; }
+  .tok-chip:hover { border-color:var(--cyan); background:var(--cyan-dim); }
+  .ssh-pw-wrap { position:relative; display:flex; gap:6px; align-items:center; }
+  .ssh-pw-wrap input { flex:1; min-width:0; }
+  @media (max-width: 560px) {
+    .ssh-grid, .ssh-grid-3 { grid-template-columns:1fr; }
+  }
   .field { margin-bottom:12px; }
   .field label { display:block; font-size:12px; color:var(--dim); margin-bottom:5px; font-weight:600; }
 
@@ -683,9 +700,14 @@ const ADMIN_HTML = `<!DOCTYPE html>
 
       <!-- Quick Add Box -->
       <div class="card">
-        <div class="section-title">إضافة كونفيجات سريعة</div>
-        <div class="section-sub">الصق رابطاً واحداً أو عدة روابط (سطر لكل رابط)، واختر مجموعة اختيارية ليتم تصنيفها فوراً.</div>
-        <div class="add-grid">
+        <div class="row" style="justify-content:space-between;align-items:flex-start;margin-bottom:4px">
+          <div>
+            <div class="section-title">إضافة كونفيجات سريعة</div>
+            <div class="section-sub" style="margin-bottom:0">الصق رابطاً واحداً أو عدة روابط (سطر لكل رابط)، واختر مجموعة اختيارية ليتم تصنيفها فوراً.</div>
+          </div>
+          <button type="button" class="ssh-btn sm" onclick="openSshModal(-1)">+ إضافة سيرفر SSH</button>
+        </div>
+        <div class="add-grid" style="margin-top:10px">
           <textarea id="addLinks" placeholder="vless://...&#10;vmess://...&#10;trojan://..."></textarea>
           <div class="add-side">
             <input type="text" id="addGroup" list="gl" placeholder="المجموعة (اختياري)">
@@ -760,6 +782,89 @@ const ADMIN_HTML = `<!DOCTYPE html>
   </div>
 </div>
 
+<!-- Add / Edit SSH Server Modal -->
+<div class="modal-bg hidden" id="sshModal" onclick="if(event.target===this)closeSshModal()">
+  <div class="modal wide">
+    <h3 id="sshModalTitle" style="color:#fbbf24">إضافة سيرفر SSH</h3>
+    <div class="ssh-grid">
+      <div class="field"><label for="sshName">اسم السيرفر (Name)</label><input type="text" id="sshName" placeholder="مثال: ألمانيا SSH"></div>
+      <div class="field">
+        <label for="sshMode">وضع الاتصال (Mode)</label>
+        <select id="sshMode" onchange="updateSshModeUI()">
+          <option value="proxy_payload">proxy_payload — بروكسي + بايلود</option>
+          <option value="direct_payload">direct_payload — مباشر + بايلود</option>
+          <option value="tls_payload">tls_payload — TLS/SNI + بايلود</option>
+          <option value="tls_sni">tls_sni — TLS/SNI مباشر</option>
+          <option value="direct">direct — SSH مباشر</option>
+        </select>
+      </div>
+    </div>
+    <div class="field"><label for="sshGroup">المجموعة (اختياري)</label><input type="text" id="sshGroup" list="gl" placeholder="بدون مجموعة"></div>
+    <div class="ssh-grid-3">
+      <div class="field"><label for="sshHost">الهوست (Host) *</label><input type="text" id="sshHost" style="direction:ltr;text-align:left" placeholder="ssh.example.com" autocomplete="off"></div>
+      <div class="field"><label for="sshPort">البورت (Port) *</label><input type="number" id="sshPort" min="1" max="65535" value="22" style="direction:ltr;text-align:left"></div>
+    </div>
+    <div class="ssh-grid">
+      <div class="field"><label for="sshUser">اسم المستخدم (Username) *</label><input type="text" id="sshUser" style="direction:ltr;text-align:left" autocomplete="off"></div>
+      <div class="field">
+        <label for="sshPass">كلمة المرور (Password)</label>
+        <div class="ssh-pw-wrap">
+          <input type="password" id="sshPass" style="direction:ltr;text-align:left" autocomplete="new-password">
+          <button type="button" class="icon-btn" id="sshPassToggle" onclick="toggleSshPass()">عرض</button>
+        </div>
+      </div>
+    </div>
+    <details id="sshPkDetails" class="ssh-sec" style="padding:9px 12px">
+      <summary style="font-size:12px;color:var(--dim)">أو استخدام مفتاح خاص (Private Key) بدلاً من كلمة المرور</summary>
+      <div class="field" style="margin-top:8px"><label for="sshPrivateKey">المفتاح الخاص (private_key)</label><textarea id="sshPrivateKey" style="min-height:84px" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"></textarea></div>
+      <div class="field" style="margin-bottom:0"><label for="sshPkPass">كلمة مرور المفتاح (اختياري)</label><input type="password" id="sshPkPass" style="direction:ltr;text-align:left" autocomplete="new-password"></div>
+    </details>
+    <div id="sshProxySection" class="ssh-sec">
+      <div class="ssh-sec-title"><span>إعدادات البروكسي (HTTP Proxy)</span><span id="sshProxyHint" style="color:var(--muted);font-weight:400;font-size:11px">مطلوب لوضع proxy_payload</span></div>
+      <div class="ssh-grid-3">
+        <div class="field"><label for="sshProxyHost">هوست البروكسي (proxy_host)</label><input type="text" id="sshProxyHost" style="direction:ltr;text-align:left" placeholder="proxy.example.com" autocomplete="off"></div>
+        <div class="field"><label for="sshProxyPort">بورت البروكسي (proxy_port)</label><input type="number" id="sshProxyPort" min="1" max="65535" placeholder="8080" style="direction:ltr;text-align:left"></div>
+      </div>
+      <div class="ssh-grid" style="margin-bottom:0">
+        <div class="field" style="margin-bottom:0"><label for="sshProxyUser">مستخدم البروكسي (اختياري)</label><input type="text" id="sshProxyUser" style="direction:ltr;text-align:left" autocomplete="off"></div>
+        <div class="field" style="margin-bottom:0"><label for="sshProxyPass">باسوورد البروكسي (اختياري)</label><input type="password" id="sshProxyPass" style="direction:ltr;text-align:left" autocomplete="new-password"></div>
+      </div>
+    </div>
+    <div id="sshTlsSection" class="ssh-sec">
+      <div class="ssh-sec-title"><span>إعدادات TLS / SNI</span></div>
+      <div class="ssh-grid">
+        <div class="field"><label for="sshSni">SNI Host (اختياري)</label><input type="text" id="sshSni" style="direction:ltr;text-align:left" placeholder="sni.example.com" autocomplete="off"></div>
+        <div class="field"><label for="sshAlpn">ALPN (مفصول بفاصلة، اختياري)</label><input type="text" id="sshAlpn" style="direction:ltr;text-align:left" placeholder="http/1.1,h2" autocomplete="off"></div>
+      </div>
+      <label class="ssh-check"><input type="checkbox" id="sshAllowInsecure"><span>السماح بشهادة غير موثوقة (allow_insecure)</span></label>
+    </div>
+    <div id="sshPayloadSection" class="ssh-sec">
+      <div class="ssh-sec-title"><span>البايلود (Payload)</span><span style="color:var(--muted);font-weight:400;font-size:11px">يدعم رموز NetMod / HTTP Injector</span></div>
+      <div class="chips" style="margin-bottom:8px">
+        <button type="button" class="tok-chip" onclick="insertSshToken('[crlf]')">[crlf]</button>
+        <button type="button" class="tok-chip" onclick="insertSshToken('[host]')">[host]</button>
+        <button type="button" class="tok-chip" onclick="insertSshToken('[split]')">[split]</button>
+        <button type="button" class="tok-chip" onclick="insertSshToken('[host_port]')">[host_port]</button>
+        <button type="button" class="tok-chip" onclick="insertSshToken('[protocol]')">[protocol]</button>
+        <button type="button" class="tok-chip" onclick="insertSshToken('[delay_split]')">[delay_split]</button>
+        <button type="button" class="tok-chip" onclick="insertSshToken('[ua]')">[ua]</button>
+        <button type="button" class="tok-chip" onclick="insertSshToken('[port]')">[port]</button>
+        <button type="button" class="tok-chip" onclick="insertSshToken('[lf]')">[lf]</button>
+        <button type="button" class="tok-chip" onclick="insertSshToken('[cr]')">[cr]</button>
+      </div>
+      <textarea id="sshPayload" style="min-height:92px" placeholder="CONNECT [host_port] [protocol][crlf]Host: [host_port][crlf][crlf]"></textarea>
+    </div>
+    <div class="msg err" id="sshFormMsg" style="margin:6px 0 0"></div>
+    <div class="row" style="justify-content:space-between;margin-top:12px">
+      <span class="count-hint" id="sshModeHint">سيُحفظ بصيغة kaser-ssh:// داخل /sub</span>
+      <div class="row" style="gap:8px">
+        <button type="button" class="subtle sm" onclick="closeSshModal()">إلغاء</button>
+        <button type="button" class="sm" id="sshSaveBtn" onclick="saveSshModal()">إضافة / حفظ السيرفر</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div class="toast" id="toast"></div>
 
 <script>
@@ -779,6 +884,7 @@ let cfgQuery = '';
 let dirty = false;
 let rawDirty = false;
 let editingIdx = -1;
+let sshEditingIdx = -1;
 let toastTimer = null;
 
 if (KEY) { document.getElementById('key').value = KEY; loadState(); }
@@ -1158,7 +1264,21 @@ function parseConfigMeta(line) {
   let endpoint = '';
   let isVmess = false;
 
-  if (protocol === 'VMESS') {
+  if (protocol === 'KASER-SSH') {
+    const body = raw.slice(12).split('#')[0].trim();
+    try {
+      const obj = body.startsWith('{') ? JSON.parse(body) : JSON.parse(b64DecodeUtf8(body));
+      if (obj && typeof obj === 'object') {
+        if (obj.host) endpoint = String(obj.host) + (obj.port ? ':' + String(obj.port) : '');
+        if (obj.name && String(obj.name).trim()) name = String(obj.name).trim();
+        else if (endpoint) name = endpoint;
+        if (obj.mode) endpoint = (endpoint ? endpoint + ' · ' : '') + String(obj.mode);
+      }
+    } catch (e) {
+      /* fallback below */
+    }
+    if (!name) name = endpoint || 'kaser-ssh';
+  } else if (protocol === 'VMESS') {
     isVmess = true;
     const body = raw.slice(8).split('#')[0].trim();
     try {
@@ -1194,6 +1314,19 @@ function parseConfigMeta(line) {
 function updateConfigName(line, newName) {
   const raw = String(line || '').trim();
   const clean = String(newName || '').trim();
+  if (/^kaser-ssh:\\/\\//i.test(raw)) {
+    const hashIdx = raw.indexOf('#');
+    const body = (hashIdx >= 0 ? raw.slice(12, hashIdx) : raw.slice(12)).trim();
+    try {
+      const obj = body.startsWith('{') ? JSON.parse(body) : JSON.parse(b64DecodeUtf8(body));
+      if (obj && typeof obj === 'object') {
+        obj.name = clean;
+        return 'kaser-ssh://' + b64EncodeUtf8(JSON.stringify(obj)).replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/, '');
+      }
+    } catch (e) {
+      /* fallback to fragment update */
+    }
+  }
   if (/^vmess:\\/\\//i.test(raw)) {
     const hashIdx = raw.indexOf('#');
     const body = (hashIdx >= 0 ? raw.slice(8, hashIdx) : raw.slice(8)).trim();
@@ -1220,6 +1353,7 @@ function protoClass(proto) {
   if (p === 'SS' || p === 'SHADOWSOCKS') return 'p-ss';
   if (p === 'SSR') return 'p-ssr';
   if (p === 'SSH') return 'p-ssh';
+  if (p === 'KASER-SSH') return 'p-kaser-ssh';
   return 'p-other';
 }
 
@@ -1437,7 +1571,11 @@ function renderConfigListOnly() {
     btn.addEventListener('click', function() {
       const idx = parseInt(btn.getAttribute('data-idx'), 10);
       const act = btn.getAttribute('data-act');
-      if (act === 'edit') openEditModal(idx);
+      if (act === 'edit') {
+        const line = stateConfigs[idx];
+        if (parseConfigMeta(line).protocol === 'KASER-SSH' && decodeKaserSsh(line)) openSshModal(idx);
+        else openEditModal(idx);
+      }
       else if (act === 'copy') copyConfig(idx);
       else if (act === 'up') moveConfig(idx, -1);
       else if (act === 'down') moveConfig(idx, 1);
@@ -1501,6 +1639,201 @@ function deleteConfig(idx) {
   syncRawTextarea();
   renderConfigsUI();
   showToast('تم حذف الكونفيج (اضغط حفظ التغييرات للتأكيد)', '');
+}
+
+function decodeKaserSsh(line) {
+  const raw = String(line || '').trim();
+  if (!/^kaser-ssh:\\/\\//i.test(raw)) return null;
+  const body = raw.slice(12).split('#')[0].trim();
+  if (!body) return null;
+  try {
+    const obj = body.startsWith('{') ? JSON.parse(body) : JSON.parse(b64DecodeUtf8(body));
+    return (obj && typeof obj === 'object' && !Array.isArray(obj)) ? obj : null;
+  } catch (e) { return null; }
+}
+
+function encodeKaserSsh(obj) {
+  const clean = {};
+  const setStr = function(k, v) { const s = String(v == null ? '' : v); if (s.length > 0) clean[k] = s; };
+  const setTrim = function(k, v) { const s = String(v == null ? '' : v).trim(); if (s.length > 0) clean[k] = s; };
+  setTrim('name', obj.name);
+  setTrim('host', obj.host);
+  clean.port = parseInt(obj.port, 10) || 22;
+  setStr('user', obj.user);
+  if (obj.private_key && String(obj.private_key).trim()) {
+    clean.private_key = String(obj.private_key);
+    setStr('private_key_passphrase', obj.private_key_passphrase);
+  } else {
+    setStr('pass', obj.pass);
+  }
+  const mode = String(obj.mode || 'direct').trim().toLowerCase();
+  clean.mode = mode;
+  if (mode === 'proxy_payload' || mode === 'tls_sni' || mode === 'tls_payload') {
+    const ph = String(obj.proxy_host || '').trim();
+    const pp = parseInt(obj.proxy_port, 10) || 0;
+    if (ph) {
+      clean.proxy_host = ph;
+      if (pp > 0) clean.proxy_port = pp;
+      setStr('proxy_user', obj.proxy_user);
+      setStr('proxy_pass', obj.proxy_pass);
+    }
+  }
+  if (mode === 'tls_sni' || mode === 'tls_payload') {
+    setTrim('sni', obj.sni);
+    if (Array.isArray(obj.alpn) && obj.alpn.length > 0) {
+      const alpn = obj.alpn.map(function(x) { return String(x).trim(); }).filter(Boolean);
+      if (alpn.length > 0) clean.alpn = alpn;
+    }
+    if (obj.allow_insecure === true) clean.allow_insecure = true;
+  }
+  if (mode === 'direct_payload' || mode === 'proxy_payload' || mode === 'tls_payload') {
+    setStr('payload', obj.payload);
+  }
+  const b64url = b64EncodeUtf8(JSON.stringify(clean)).replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/, '');
+  return 'kaser-ssh://' + b64url;
+}
+
+function updateSshModeUI() {
+  const mode = document.getElementById('sshMode').value;
+  const showProxy = mode === 'proxy_payload' || mode === 'tls_sni' || mode === 'tls_payload';
+  const showTls = mode === 'tls_sni' || mode === 'tls_payload';
+  const showPayload = mode === 'proxy_payload' || mode === 'direct_payload' || mode === 'tls_payload';
+  document.getElementById('sshProxySection').classList.toggle('hidden', !showProxy);
+  document.getElementById('sshTlsSection').classList.toggle('hidden', !showTls);
+  document.getElementById('sshPayloadSection').classList.toggle('hidden', !showPayload);
+  const ph = document.getElementById('sshProxyHint');
+  if (ph) ph.textContent = mode === 'proxy_payload' ? 'مطلوب لهذا الوضع' : 'اختياري (اتصال عبر بروكسي ثم TLS)';
+}
+
+function toggleSshPass() {
+  const inp = document.getElementById('sshPass');
+  const btn = document.getElementById('sshPassToggle');
+  const show = inp.type === 'password';
+  inp.type = show ? 'text' : 'password';
+  btn.textContent = show ? 'إخفاء' : 'عرض';
+}
+
+function insertSshToken(tok) {
+  const ta = document.getElementById('sshPayload');
+  const s = ta.selectionStart != null ? ta.selectionStart : ta.value.length;
+  const e = ta.selectionEnd != null ? ta.selectionEnd : ta.value.length;
+  ta.value = ta.value.slice(0, s) + tok + ta.value.slice(e);
+  ta.focus();
+  ta.selectionStart = ta.selectionEnd = s + tok.length;
+}
+
+function openSshModal(idx) {
+  sshEditingIdx = idx >= 0 ? idx : -1;
+  document.getElementById('sshFormMsg').textContent = '';
+  document.getElementById('sshPass').type = 'password';
+  document.getElementById('sshPassToggle').textContent = 'عرض';
+  const isEdit = sshEditingIdx >= 0;
+  document.getElementById('sshModalTitle').textContent = isEdit ? 'تعديل سيرفر SSH' : 'إضافة سيرفر SSH';
+  document.getElementById('sshSaveBtn').textContent = isEdit ? 'حفظ التعديلات' : 'إضافة / حفظ السيرفر';
+  const obj = isEdit ? (decodeKaserSsh(stateConfigs[sshEditingIdx]) || {}) : {};
+  const oldName = isEdit ? parseConfigMeta(stateConfigs[sshEditingIdx]).name : '';
+  document.getElementById('sshName').value = obj.name || '';
+  const modeVal = ['direct','direct_payload','proxy_payload','tls_sni','tls_payload'].includes(String(obj.mode || '').toLowerCase())
+    ? String(obj.mode).toLowerCase() : 'proxy_payload';
+  document.getElementById('sshMode').value = modeVal;
+  document.getElementById('sshGroup').value = isEdit ? (stateGroups[oldName] || '') : (document.getElementById('addGroup').value.trim() || '');
+  document.getElementById('sshHost').value = obj.host || '';
+  document.getElementById('sshPort').value = obj.port != null ? String(obj.port) : (modeVal.startsWith('tls') ? '443' : '22');
+  document.getElementById('sshUser').value = obj.user || '';
+  document.getElementById('sshPass').value = obj.pass || obj.password || '';
+  const pk = obj.private_key || obj.privateKey || '';
+  document.getElementById('sshPrivateKey').value = pk;
+  document.getElementById('sshPkPass').value = obj.private_key_passphrase || '';
+  document.getElementById('sshPkDetails').open = !!String(pk).trim();
+  document.getElementById('sshProxyHost').value = obj.proxy_host || obj.proxyHost || '';
+  document.getElementById('sshProxyPort').value = (obj.proxy_port || obj.proxyPort) ? String(obj.proxy_port || obj.proxyPort) : '';
+  document.getElementById('sshProxyUser').value = obj.proxy_user || obj.proxyUser || '';
+  document.getElementById('sshProxyPass').value = obj.proxy_pass || obj.proxyPass || '';
+  document.getElementById('sshSni').value = obj.sni || '';
+  const alpnStr = Array.isArray(obj.alpn) ? obj.alpn.join(', ') : (obj.alpn ? String(obj.alpn) : '');
+  document.getElementById('sshAlpn').value = alpnStr;
+  document.getElementById('sshAllowInsecure').checked = !!(obj.allow_insecure || obj.allowInsecure || obj.insecure);
+  document.getElementById('sshPayload').value = obj.payload || '';
+  updateSshModeUI();
+  document.getElementById('sshModal').classList.remove('hidden');
+}
+
+function closeSshModal() {
+  sshEditingIdx = -1;
+  document.getElementById('sshModal').classList.add('hidden');
+}
+
+async function saveSshModal() {
+  if (rawDirty) applyRawToList(true);
+  const msgEl = document.getElementById('sshFormMsg');
+  msgEl.textContent = '';
+  const name = document.getElementById('sshName').value.trim();
+  const mode = document.getElementById('sshMode').value;
+  const host = document.getElementById('sshHost').value.trim();
+  const port = parseInt(document.getElementById('sshPort').value, 10);
+  const user = document.getElementById('sshUser').value;
+  const pass = document.getElementById('sshPass').value;
+  const privateKey = document.getElementById('sshPrivateKey').value;
+  const pkPass = document.getElementById('sshPkPass').value;
+  const proxyHost = document.getElementById('sshProxyHost').value.trim();
+  const proxyPortRaw = document.getElementById('sshProxyPort').value.trim();
+  const proxyPort = proxyPortRaw ? parseInt(proxyPortRaw, 10) : 0;
+  const proxyUser = document.getElementById('sshProxyUser').value;
+  const proxyPass = document.getElementById('sshProxyPass').value;
+  const sni = document.getElementById('sshSni').value.trim();
+  const alpn = document.getElementById('sshAlpn').value.split(',').map(function(s) { return s.trim(); }).filter(Boolean);
+  const allowInsecure = document.getElementById('sshAllowInsecure').checked;
+  const payload = document.getElementById('sshPayload').value;
+  const group = document.getElementById('sshGroup').value.trim().slice(0, 60);
+
+  if (!host) { msgEl.textContent = 'أدخل الهوست (Host)'; return; }
+  if (!Number.isInteger(port) || port < 1 || port > 65535) { msgEl.textContent = 'البورت يجب أن يكون بين 1 و 65535'; return; }
+  if (!user.trim()) { msgEl.textContent = 'أدخل اسم المستخدم (Username)'; return; }
+  if (!pass && !privateKey.trim()) { msgEl.textContent = 'أدخل كلمة المرور أو المفتاح الخاص (Private Key)'; return; }
+  if (mode === 'proxy_payload') {
+    if (!proxyHost) { msgEl.textContent = 'أدخل هوست البروكسي (proxy_host)'; return; }
+    if (!Number.isInteger(proxyPort) || proxyPort < 1 || proxyPort > 65535) { msgEl.textContent = 'بورت البروكسي يجب أن يكون بين 1 و 65535'; return; }
+  } else if (proxyHost && proxyPortRaw && (!Number.isInteger(proxyPort) || proxyPort < 1 || proxyPort > 65535)) {
+    msgEl.textContent = 'بورت البروكسي غير صالح'; return;
+  }
+
+  const line = encodeKaserSsh({
+    name, host, port, user, pass,
+    private_key: privateKey,
+    private_key_passphrase: pkPass,
+    mode,
+    proxy_host: proxyHost,
+    proxy_port: proxyPort,
+    proxy_user: proxyUser,
+    proxy_pass: proxyPass,
+    sni, alpn, allow_insecure: allowInsecure, payload
+  });
+  const finalMeta = parseConfigMeta(line);
+  const targetIdx = sshEditingIdx;
+  if (targetIdx >= 0 && targetIdx < stateConfigs.length) {
+    const oldMeta = parseConfigMeta(stateConfigs[targetIdx]);
+    stateConfigs[targetIdx] = line;
+    if (oldMeta.name !== finalMeta.name) {
+      const stillUsed = stateConfigs.some(function(l) { return parseConfigMeta(l).name === oldMeta.name; });
+      if (!stillUsed) delete stateGroups[oldMeta.name];
+    }
+  } else {
+    stateConfigs.push(line);
+  }
+  if (group) stateGroups[finalMeta.name] = group;
+  else delete stateGroups[finalMeta.name];
+
+  const btn = document.getElementById('sshSaveBtn');
+  btn.disabled = true;
+  try {
+    setDirty(true);
+    syncRawTextarea();
+    renderConfigsUI();
+    closeSshModal();
+    await saveAll();
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 function openEditModal(idx) {

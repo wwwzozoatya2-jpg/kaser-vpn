@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
-import 'package:hiddify/features/settings/data/config_option_repository.dart';
+import 'package:hiddify/features/kaser/kaser_lan_proxy.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 class LanSharingPreferenceWidget extends ConsumerWidget {
@@ -15,31 +14,37 @@ class LanSharingPreferenceWidget extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final t = ref.watch(translationsProvider).requireValue;
-    final theme = Theme.of(context);
-    final enabled = ref.watch(ConfigOptions.allowConnectionFromLan);
-
-    // every install has a secret (PreferencesVersion4Migration); one the user removed stays removed
-    Future<void> setEnabled(bool value) => ref.read(ConfigOptions.allowConnectionFromLan.notifier).update(value);
+    final isAr = Localizations.localeOf(context).languageCode == 'ar';
+    final status = ref.watch(kaserLanProxyProvider);
+    final controller = ref.read(kaserLanProxyProvider.notifier);
+    final title = isAr ? 'مشاركة الإنترنت (Proxy)' : 'Share Internet (Proxy)';
+    final subtitle = status.running
+        ? (isAr
+              ? 'يعمل على منفذ ${status.port} · بدون كلمة سر · ${status.connectedDevices.length} جهاز'
+              : 'Running on port ${status.port} · Auth: None · ${status.connectedDevices.length} devices')
+        : (isAr
+              ? 'HTTP / HTTPS / SOCKS5 · منفذ ${status.port} · بدون كلمة سر'
+              : 'HTTP / HTTPS / SOCKS5 · Port ${status.port} · Auth: None');
 
     return ListTile(
-      leading: showLeading ? const Icon(Icons.share_rounded, size: 28) : null,
-      title: Text(showLeading ? t.pages.settings.inbound.lanSharing : t.pages.settings.inbound.connectionSharing),
-      // the row opens the dialog; only the switch turns sharing on or off
+      leading: showLeading ? const Icon(Icons.wifi_tethering_rounded, size: 28) : null,
+      title: Text(title),
+      subtitle: Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+      // Tapping the row opens the Every Proxy-style sheet; the switch toggles instantly without VPN restart.
       onTap: () => ref.read(dialogNotifierProvider.notifier).showLanSharingQr(),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (enabled) ...[
-            // opens what other devices need to use the shared proxy
-            IconButton.filledTonal(
-              tooltip: t.pages.settings.inbound.qrCode,
-              onPressed: () => ref.read(dialogNotifierProvider.notifier).showLanSharingQr(),
-              icon: const Icon(Icons.qr_code_rounded),
-            ),
-            SizedBox(height: 32, child: VerticalDivider(width: 16, color: theme.colorScheme.outlineVariant)),
-          ],
-          Switch.adaptive(value: enabled, onChanged: setEnabled),
+          IconButton.filledTonal(
+            tooltip: isAr ? 'فتح تفاصيل البروكسي' : 'Open proxy details',
+            onPressed: () => ref.read(dialogNotifierProvider.notifier).showLanSharingQr(),
+            icon: const Icon(Icons.tune_rounded, size: 20),
+          ),
+          const SizedBox(width: 6),
+          Switch.adaptive(
+            value: status.running,
+            onChanged: (value) => controller.toggle(value),
+          ),
         ],
       ),
     );

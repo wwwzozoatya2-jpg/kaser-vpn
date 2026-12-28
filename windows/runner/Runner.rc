@@ -95,7 +95,7 @@ BEGIN
             VALUE "InternalName", "hiddify" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 Kaser VPN. All rights reserved." "\0"
             VALUE "OriginalFilename", "KaserVPN.exe" "\0"
-            VALUE "ProductName", "hiddify" "\0"
+            VALUE "ProductName", "Kaser VPN" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

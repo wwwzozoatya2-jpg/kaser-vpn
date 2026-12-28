@@ -235,7 +235,9 @@ abstract class ConfigOptions {
   static final localProxyAuth = PreferencesNotifier.create<bool, bool>("local-proxy-auth", false);
 
   /// Whether the local port stays open in VPN mode, where every app already goes through the VPN.
-  static final localProxyInVpn = PreferencesNotifier.create<bool, bool>("local-proxy-in-vpn", PlatformUtils.isAndroid);
+  /// Kept enabled by default so the unauthenticated loopback mixed inbound is always available
+  /// for the Every Proxy-style LAN relay without restarting the VPN.
+  static final localProxyInVpn = PreferencesNotifier.create<bool, bool>("local-proxy-in-vpn", true);
 
   /// Whether picking proxy mode no longer shows how apps are pointed at it; the home page's Manual
   /// tab still does.

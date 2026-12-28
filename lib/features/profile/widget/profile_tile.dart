@@ -13,6 +13,7 @@ import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
 import 'package:hiddify/core/router/go_router/helper/active_breakpoint_notifier.dart';
 import 'package:hiddify/core/widget/adaptive_icon.dart';
 import 'package:hiddify/core/widget/adaptive_menu.dart';
+import 'package:hiddify/features/kaser/kaser_device.dart';
 import 'package:hiddify/features/profile/model/profile_entity.dart';
 import 'package:hiddify/features/profile/notifier/profile_notifier.dart';
 import 'package:hiddify/features/profile/overview/profiles_notifier.dart';
@@ -274,6 +275,26 @@ class ProfileActionButton extends HookConsumerWidget {
       }
 
       if (!showAllActions) {
+        if (kaserIsManagedProfile(profile)) {
+          return ValueListenableBuilder<bool>(
+            key: const ValueKey('kaser_refresh'),
+            valueListenable: kaserSyncing,
+            builder: (context, syncing, _) => Semantics(
+              button: true,
+              label: t.pages.profiles.update,
+              child: Tooltip(
+                message: t.pages.profiles.update,
+                child: syncing
+                    ? const _UpdatingIndicator()
+                    : InkWell(
+                        borderRadius: ProfileTileConst.startBorderRadius(Directionality.of(context), squareBottom: squareBottom),
+                        onTap: () => kaserRefreshWithFeedback(context, ref),
+                        child: const Icon(Icons.sync_rounded),
+                      ),
+              ),
+            ),
+          );
+        }
         return Semantics(
           key: const ValueKey('update'),
           button: true,
@@ -359,6 +380,10 @@ class ProfileActionsMenu extends HookConsumerWidget {
           title: t.common.update,
           leadingIcon: const Icon(Icons.sync_rounded),
           onTap: () {
+            if (kaserIsManagedProfile(profile)) {
+              kaserRefreshWithFeedback(context, ref);
+              return;
+            }
             if (ref.read(updateProfileNotifierProvider(profile.id)).isLoading) {
               return;
             }

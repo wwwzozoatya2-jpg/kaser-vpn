@@ -29,7 +29,6 @@ class InboundOptionsPage extends HookConsumerWidget with AppLogger {
         vpn && !ref.watch(ConfigOptions.localProxyInVpn) ? '$value · ${text.closedInVpnLocal}' : '$value';
     // the transparent ports serve the network in VPN mode, while it is shared
     String port(int value) => vpn && !shared ? '$value · ${text.closedInVpn}' : '$value';
-    // the two proxy ports are apart: one asks for the secret, the other need not
     bool Function(String) portApartFrom(int other) =>
         (input) => isPort(input) && int.tryParse(input) != other;
 
@@ -98,16 +97,6 @@ class InboundOptionsPage extends HookConsumerWidget with AppLogger {
           if (localAuth) const _ProxySecretTile(),
           _GroupHeader(text.lanGroup),
           const LanSharingPreferenceWidget(),
-          ValuePreferenceWidget(
-            value: lanPort,
-            preferences: ref.watch(ConfigOptions.lanSharingPort.notifier),
-            title: text.lanSharingPort,
-            icon: Icons.lan_rounded,
-            inputToValue: int.tryParse,
-            digitsOnly: true,
-            validateInput: portApartFrom(mixedPort),
-          ),
-          const _ProxySecretTile(),
           if (tproxy || redirect || direct) _GroupHeader(text.otherPorts),
           if (tproxy)
             ValuePreferenceWidget(
@@ -168,9 +157,7 @@ class _GroupHeader extends StatelessWidget {
   }
 }
 
-/// The password of the user "hiddify" that the LAN sharing port asks for, and the local port while
-/// it requires one. A new one can be made; removing it, at the user's own risk, leaves the ports
-/// open to any app or device that reaches them.
+/// Optional password for local proxy auth when manually enabled by the user (off by default).
 class _ProxySecretTile extends HookConsumerWidget {
   const _ProxySecretTile();
 

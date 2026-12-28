@@ -28,6 +28,7 @@ import 'package:hiddify/core/router/go_router/go_router_notifier.dart';
 import 'package:hiddify/features/app_update/model/remote_version_entity.dart';
 import 'package:hiddify/features/common/qr_code_dialog.dart';
 import 'package:hiddify/features/common/qr_code_scanner_screen.dart';
+import 'package:hiddify/features/kaser/kaser_lan_proxy_sheet.dart';
 import 'package:hiddify/features/crash_report/widget/crash_report_dialog.dart';
 import 'package:hiddify/features/profile/model/profile_entity.dart';
 import 'package:hiddify/features/profile/model/profile_failure.dart';
@@ -125,7 +126,9 @@ class DialogNotifier extends _$DialogNotifier {
   }
 
   Future<void> showLanSharingQr() async {
-    return await _show<void>(const ProxyDialog(otherDevices: true));
+    final context = rootNavKey.currentContext;
+    if (context == null) return;
+    return await showKaserLanProxySheet(context);
   }
 
   Future<void> showOk(String title, String description) async {

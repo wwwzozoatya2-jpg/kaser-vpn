@@ -141,7 +141,7 @@ abstract class Preferences {
   /// Kaser: connect by itself when the phone is switched on, instead of opening the app and
   /// pressing connect. The Android boot receiver reads the same key, so the switch and the
   /// receiver can never disagree.
-  static final connectOnBoot = PreferencesNotifier.create<bool, bool>("kaser_connect_on_boot", false);
+  static final connectOnBoot = PreferencesNotifier.create<bool, bool>("kaser_connect_on_boot", true);
 
   static final storeReviewedByUser = PreferencesNotifier.create<bool, bool>("store_reviewed_by_user", false);
 

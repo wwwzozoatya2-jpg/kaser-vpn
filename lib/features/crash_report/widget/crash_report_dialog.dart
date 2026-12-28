@@ -396,7 +396,7 @@ class _ReportDialogState extends ConsumerState<_ReportDialog> {
           options: [
             (channel: ReportChannel.telegram, icon: FluentIcons.send_24_regular, label: 'Telegram'),
             if (DiagnosticsSender.available)
-              (channel: ReportChannel.hiddify, icon: FluentIcons.cloud_arrow_up_24_regular, label: 'Hiddify'),
+              (channel: ReportChannel.hiddify, icon: FluentIcons.cloud_arrow_up_24_regular, label: 'Kaser VPN'),
             (channel: ReportChannel.email, icon: FluentIcons.mail_24_regular, label: r.email),
             (channel: ReportChannel.github, icon: FluentIcons.code_24_regular, label: 'GitHub'),
             (channel: ReportChannel.local, icon: FluentIcons.phone_laptop_24_regular, label: r.localOnly),
@@ -1386,7 +1386,7 @@ Uri githubIssueUrl({
       if (text.isNotEmpty)
         'problem': text.length > 1500 ? '${text.substring(0, 1500)}…' : text
       else if (crash != null)
-        'problem': 'Hiddify crashed: ${crash.headline}',
+        'problem': 'Kaser VPN crashed: ${crash.headline}',
       if (crash != null) 'logs': crash.text,
       'additional': 'Diagnostics report:\n',
     },

@@ -1,17 +1,24 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math';
 
 import 'package:dio/dio.dart';
+import 'package:dio/io.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:gap/gap.dart';
+import 'package:grpc/grpc.dart' show GrpcError;
+import 'package:hiddify/core/notification/in_app_notification_controller.dart';
+import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
 import 'package:hiddify/features/home/widget/kaser_config_groups.dart';
 import 'package:hiddify/features/kaser/kaser_notice.dart';
 import 'package:hiddify/features/kaser/kaser_strings.dart';
 import 'package:hiddify/features/profile/data/profile_data_providers.dart';
 import 'package:hiddify/features/profile/model/profile_entity.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
+import 'package:hiddify/features/settings/data/config_option_repository.dart';
+import 'package:hiddify/utils/custom_loggers.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:share_plus/share_plus.dart';
@@ -30,6 +37,30 @@ const _kTokenKey = 'kaser_device_token';
 const _kVersionKey = 'kaser_cfg_version';
 const _kApprovedKey = 'kaser_device_approved';
 const _kRegisteredKey = 'kaser_device_registered';
+const _kSystemChannel = MethodChannel('kaser.vpn/system');
+
+final _log = infraLogger('KaserSync');
+
+bool _networkListenerInstalled = false;
+
+enum KaserRefreshOutcome {
+  success,
+  timeoutOrNetwork,
+  forbidden403,
+  coreOrSaveError,
+}
+
+/// Shared in-flight lock so concurrent calls (startup, connectivity restore, UI tap)
+/// never insert duplicate Kaser VPN managed profiles.
+Future<void>? _bootstrapInFlight;
+Future<KaserRefreshOutcome>? _refreshInFlight;
+
+/// True while a bootstrap or manual server refresh is running.
+final ValueNotifier<bool> kaserSyncing = ValueNotifier<bool>(false);
+
+/// Returns true if [profile] is the built-in Kaser VPN remote subscription.
+bool kaserIsManagedProfile(ProfileEntity? profile) =>
+    profile is RemoteProfileEntity && profile.url.contains(kKaserWorkerHost);
 
 /// How often the app asks the worker whether the configs changed while it runs.
 const kKaserVersionPoll = Duration(minutes: 20);
@@ -80,13 +111,137 @@ String kaserRegStatusText(KaserStrings strings, KaserRegState state, {bool? appr
   };
 }
 
-Dio _kaserDio() => Dio(
-  BaseOptions(
-    connectTimeout: const Duration(seconds: 15),
-    sendTimeout: const Duration(seconds: 15),
-    receiveTimeout: const Duration(seconds: 15),
-  ),
-);
+/// Shared singleton Dio for direct requests (keep-alive enabled, tight timeouts).
+final Dio _kaserDirectDio = () {
+  final dio = Dio(
+    BaseOptions(
+      connectTimeout: const Duration(seconds: 6),
+      sendTimeout: const Duration(seconds: 6),
+      receiveTimeout: const Duration(seconds: 8),
+      persistentConnection: true,
+    ),
+  );
+  dio.httpClientAdapter = IOHttpClientAdapter(
+    createHttpClient: () {
+      final client = HttpClient();
+      client.idleTimeout = const Duration(seconds: 30);
+      client.findProxy = (_) => 'DIRECT';
+      return client;
+    },
+  );
+  return dio;
+}();
+
+Dio _createProxyDio(WidgetRef ref) {
+  final port = ref.read(ConfigOptions.mixedPort);
+  final useAuth = ref.read(ConfigOptions.localProxyAuth);
+  final secret = useAuth ? ref.read(ConfigOptions.lanSharingPassword) : '';
+  final proxyTarget = secret.isEmpty ? '127.0.0.1:$port' : 'hiddify:$secret@127.0.0.1:$port';
+  final dio = Dio(
+    BaseOptions(
+      connectTimeout: const Duration(seconds: 8),
+      sendTimeout: const Duration(seconds: 8),
+      receiveTimeout: const Duration(seconds: 10),
+    ),
+  );
+  dio.httpClientAdapter = IOHttpClientAdapter(
+    createHttpClient: () {
+      final client = HttpClient();
+      client.findProxy = (_) => 'PROXY $proxyTarget';
+      return client;
+    },
+  );
+  return dio;
+}
+
+bool _isVpnConnected(WidgetRef ref) {
+  try {
+    return ref.read(serviceRunningProvider);
+  } catch (_) {
+    return false;
+  }
+}
+
+bool _shouldRetryViaProxy(DioException error) {
+  if (error.response?.statusCode == 403) return false;
+  if (error.response != null) return false;
+  return switch (error.type) {
+    DioExceptionType.connectionTimeout ||
+    DioExceptionType.sendTimeout ||
+    DioExceptionType.receiveTimeout ||
+    DioExceptionType.connectionError ||
+    DioExceptionType.badCertificate ||
+    DioExceptionType.unknown => true,
+    _ => false,
+  };
+}
+
+String _sanitizeErrorLabel(Object error) {
+  if (error is DioException) {
+    final code = error.response?.statusCode;
+    return code != null ? 'DioException(${error.type.name}, HTTP $code)' : 'DioException(${error.type.name})';
+  }
+  if (error is GrpcError) {
+    return 'GrpcError(${error.codeName})';
+  }
+  return error.runtimeType.toString();
+}
+
+void _logSyncFailure(String stage, Object error) {
+  _log.warning('$stage failed (<REDACTED>): ${_sanitizeErrorLabel(error)}');
+}
+
+KaserRefreshOutcome _classifyRefreshError(Object error) {
+  if (error is DioException) {
+    if (error.response?.statusCode == 403) return KaserRefreshOutcome.forbidden403;
+    return KaserRefreshOutcome.timeoutOrNetwork;
+  }
+  if (error is SocketException || error is HandshakeException || error is TimeoutException) {
+    return KaserRefreshOutcome.timeoutOrNetwork;
+  }
+  return KaserRefreshOutcome.coreOrSaveError;
+}
+
+/// Fetches [path] directly first; if direct fails with a network/timeout/TLS error while
+/// the VPN is connected, retries once through sing-box's local mixed proxy.
+Future<Response<T>> _kaserGet<T>(
+  WidgetRef ref,
+  String path, {
+  Map<String, dynamic>? queryParameters,
+}) async {
+  try {
+    return await _kaserDirectDio.get<T>('$kKaserWorkerBase$path', queryParameters: queryParameters);
+  } on DioException catch (directErr) {
+    if (!_shouldRetryViaProxy(directErr) || !_isVpnConnected(ref)) rethrow;
+    _log.debug('direct $path failed (${_sanitizeErrorLabel(directErr)}); retrying via local proxy');
+    final proxyDio = _createProxyDio(ref);
+    try {
+      return await proxyDio.get<T>('$kKaserWorkerBase$path', queryParameters: queryParameters);
+    } finally {
+      proxyDio.close(force: false);
+    }
+  }
+}
+
+/// POSTs to [path] directly first; falls back to local mixed proxy while VPN is connected.
+Future<Response<T>> _kaserPost<T>(
+  WidgetRef ref,
+  String path, {
+  Object? data,
+}) async {
+  try {
+    return await _kaserDirectDio.post<T>('$kKaserWorkerBase$path', data: data);
+  } on DioException catch (directErr) {
+    if (!_shouldRetryViaProxy(directErr) || !_isVpnConnected(ref)) rethrow;
+    _log.debug('direct POST $path failed (${_sanitizeErrorLabel(directErr)}); retrying via local proxy');
+    final proxyDio = _createProxyDio(ref);
+    try {
+      return await proxyDio.post<T>('$kKaserWorkerBase$path', data: data);
+    } finally {
+      proxyDio.close(force: false);
+    }
+  }
+}
 
 String _randomHex(int bytes) {
   final rng = Random.secure();
@@ -192,8 +347,9 @@ Future<bool> kaserRegister(WidgetRef ref) async {
   ref.read(kaserRegStateProvider.notifier).state = const KaserRegState.registering();
   try {
     final identity = await ref.read(kaserIdentityProvider.future);
-    final res = await _kaserDio().post<Map<String, dynamic>>(
-      '$kKaserWorkerBase/register',
+    final res = await _kaserPost<Map<String, dynamic>>(
+      ref,
+      '/register',
       data: {'id': identity.id, 'token': identity.token},
     );
     final data = res.data;
@@ -226,11 +382,59 @@ Future<bool> kaserRegister(WidgetRef ref) async {
   }
 }
 
-/// Registers the device with the worker (idempotent, awaited with visible status) and makes sure
-/// the built-in Kaser profile exists and is refreshed.
-Future<void> kaserEnsureSetup(WidgetRef ref) async {
+/// Keeps only the single best Family remote subscription (active > exact URL > newest)
+/// and removes any duplicate rows without ever touching user-added external profiles.
+Future<RemoteProfileEntity?> _kaserDeduplicateProfiles(WidgetRef ref, KaserIdentity identity) async {
+  final repo = await ref.read(profileRepositoryProvider.future);
+  final listEither = await repo.watchAll().first;
+  final profiles = listEither.fold((_) => const <ProfileEntity>[], (items) => items);
+  final exactUrl = kaserSubUrl(identity);
+  final managed = [
+    for (final p in profiles)
+      if (p is RemoteProfileEntity && p.url.contains(kKaserWorkerHost)) p,
+  ];
+  if (managed.isEmpty) return null;
+  if (managed.length == 1) return managed.first;
+
+  managed.sort((a, b) {
+    if (a.active != b.active) return a.active ? -1 : 1;
+    final aExact = a.url == exactUrl;
+    final bExact = b.url == exactUrl;
+    if (aExact != bExact) return aExact ? -1 : 1;
+    return b.lastUpdate.compareTo(a.lastUpdate);
+  });
+
+  final winner = managed.first;
+  final dupes = managed.skip(1).toList();
+  final anyDupeActive = dupes.any((d) => d.active);
+  if (anyDupeActive && !winner.active) {
+    try {
+      await repo.setAsActive(winner.id).run();
+    } catch (_) {}
+  }
+  for (final dup in dupes) {
+    try {
+      await repo.deleteById(dup.id, false).run();
+    } catch (_) {}
+  }
+  return winner;
+}
+
+/// Registers the device with the worker (idempotent, awaited with visible status), deduplicates
+/// any duplicate managed profiles, and makes sure the built-in Kaser profile exists and is refreshed.
+/// Serialized with [_bootstrapInFlight].
+Future<void> kaserEnsureSetup(WidgetRef ref) {
+  final existing = _bootstrapInFlight;
+  if (existing != null) return existing;
+  final future = _kaserEnsureSetupImpl(ref).whenComplete(() => _bootstrapInFlight = null);
+  _bootstrapInFlight = future;
+  return future;
+}
+
+Future<void> _kaserEnsureSetupImpl(WidgetRef ref) async {
   try {
     final identity = await ref.read(kaserIdentityProvider.future);
+    await _kaserDeduplicateProfiles(ref, identity);
     final prefs = await SharedPreferences.getInstance();
     if (prefs.getBool(_kRegisteredKey) != true) {
       await kaserRegister(ref);
@@ -244,13 +448,27 @@ Future<void> kaserEnsureSetup(WidgetRef ref) async {
     // Nothing active at all: a device with no config yet gets the built-in profile now.
     final active = await ref.read(activeProfileProvider.future);
     if (active == null) await _kaserRefresh(ref, identity);
-  } catch (_) {
+  } catch (e) {
+    _logSyncFailure('ensureSetup', e);
     // offline or worker unreachable — state is surfaced via kaserRegStateProvider
   }
 }
 
-Future<bool> _kaserRefresh(WidgetRef ref, KaserIdentity identity) async {
+Future<KaserRefreshOutcome> _kaserRefresh(WidgetRef ref, KaserIdentity identity) {
+  final inFlight = _refreshInFlight;
+  if (inFlight != null) return inFlight;
+  kaserSyncing.value = true;
+  final future = _kaserRefreshImpl(ref, identity).whenComplete(() {
+    _refreshInFlight = null;
+    kaserSyncing.value = false;
+  });
+  _refreshInFlight = future;
+  return future;
+}
+
+Future<KaserRefreshOutcome> _kaserRefreshImpl(WidgetRef ref, KaserIdentity identity) async {
   final repo = await ref.read(profileRepositoryProvider.future);
+  await _kaserDeduplicateProfiles(ref, identity);
   final active = await ref.read(activeProfileProvider.future);
   final alreadyActive = switch (active) {
     RemoteProfileEntity(:final url) => url.contains(kKaserWorkerHost),
@@ -266,19 +484,29 @@ Future<bool> _kaserRefresh(WidgetRef ref, KaserIdentity identity) async {
         cancelToken: CancelToken(),
       )
       .run();
-  final ok = result.isRight();
-  if (ok) {
+  if (result.isRight()) {
     // the worker served this device: it is approved
     await _kaserSetApproved(ref, true);
-    await _kaserStoreCurrentVersion(identity);
+    await _kaserStoreCurrentVersion(ref, identity);
+    return KaserRefreshOutcome.success;
   }
-  return ok;
+  final failure = result.fold((f) => f, (_) => null);
+  final msg = failure?.toString().toLowerCase() ?? '';
+  if (msg.contains('403') || msg.contains('forbidden')) {
+    await _kaserSetApproved(ref, false);
+    return KaserRefreshOutcome.forbidden403;
+  }
+  if (msg.contains('timeout') || msg.contains('network') || msg.contains('connection') || msg.contains('socket')) {
+    return KaserRefreshOutcome.timeoutOrNetwork;
+  }
+  return KaserRefreshOutcome.coreOrSaveError;
 }
 
-Future<void> _kaserStoreCurrentVersion(KaserIdentity identity) async {
+Future<void> _kaserStoreCurrentVersion(WidgetRef ref, KaserIdentity identity) async {
   try {
-    final res = await _kaserDio().get<Map<String, dynamic>>(
-      '$kKaserWorkerBase/v',
+    final res = await _kaserGet<Map<String, dynamic>>(
+      ref,
+      '/v',
       queryParameters: {'id': identity.id, 'token': identity.token},
     );
     unawaited(kaserPanelGroupsStore(res.data?['groups']));
@@ -288,21 +516,49 @@ Future<void> _kaserStoreCurrentVersion(KaserIdentity identity) async {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setInt(_kVersionKey, v);
     }
-  } catch (_) {}
+  } catch (e) {
+    _logSyncFailure('storeCurrentVersion', e);
+  }
 }
 
 /// The manual refresh: the config list and the panel's group map come back in one action.
-///
-/// The version answer is the cheap call and it carries the groups; the subscription is the list
-/// itself. Asking for both here, in this order, means a tap on the list refresh redraws the group
-/// tabs with the servers instead of a version check landing at some later moment.
-Future<void> kaserRefreshList(WidgetRef ref) async {
+/// Sets [kaserSyncing] synchronously before any await so the UI spinner appears instantaneously.
+Future<KaserRefreshOutcome> kaserRefreshList(WidgetRef ref) async {
+  if (_refreshInFlight != null) return _refreshInFlight!;
+  kaserSyncing.value = true;
   try {
     final identity = await ref.read(kaserIdentityProvider.future);
     await kaserCheckVersion(ref);
-    await _kaserRefresh(ref, identity);
-  } catch (_) {
-    // offline: the saved list and the saved groups stay as they are
+    if (ref.read(kaserApprovedProvider) == false) {
+      return KaserRefreshOutcome.forbidden403;
+    }
+    return await _kaserRefresh(ref, identity);
+  } catch (e) {
+    _logSyncFailure('refreshList', e);
+    return _classifyRefreshError(e);
+  } finally {
+    if (_refreshInFlight == null) {
+      kaserSyncing.value = false;
+    }
+  }
+}
+
+/// UI-facing refresh with double-tap guard, instant spinner state ([kaserSyncing]), and toast feedback.
+Future<void> kaserRefreshWithFeedback(BuildContext context, WidgetRef ref) async {
+  if (kaserSyncing.value) return;
+  kaserSyncing.value = true;
+  final strings = KaserStrings.of(context);
+  final notifications = ref.read(inAppNotificationControllerProvider);
+  final outcome = await kaserRefreshList(ref);
+  switch (outcome) {
+    case KaserRefreshOutcome.success:
+      notifications.showSuccessToast(strings.refreshSuccess);
+    case KaserRefreshOutcome.timeoutOrNetwork:
+      notifications.showErrorToast(strings.refreshTimeoutOrNetwork);
+    case KaserRefreshOutcome.forbidden403:
+      notifications.showErrorToast(strings.refreshForbidden403);
+    case KaserRefreshOutcome.coreOrSaveError:
+      notifications.showErrorToast(strings.refreshCoreOrSaveError);
   }
 }
 
@@ -311,8 +567,9 @@ Future<void> kaserRefreshList(WidgetRef ref) async {
 Future<void> kaserCheckVersion(WidgetRef ref) async {
   try {
     final identity = await ref.read(kaserIdentityProvider.future);
-    final res = await _kaserDio().get<Map<String, dynamic>>(
-      '$kKaserWorkerBase/v',
+    final res = await _kaserGet<Map<String, dynamic>>(
+      ref,
+      '/v',
       queryParameters: {'id': identity.id, 'token': identity.token},
     );
     final data = res.data;
@@ -325,7 +582,8 @@ Future<void> kaserCheckVersion(WidgetRef ref) async {
     final prefs = await SharedPreferences.getInstance();
     final seen = prefs.getInt(_kVersionKey) ?? 0;
     if (v > seen) {
-      if (await _kaserRefresh(ref, identity)) await prefs.setInt(_kVersionKey, v);
+      final outcome = await _kaserRefresh(ref, identity);
+      if (outcome == KaserRefreshOutcome.success) await prefs.setInt(_kVersionKey, v);
     }
   } catch (e) {
     // A 403 means the admin revoked or has not approved this device yet.
@@ -369,6 +627,7 @@ class KaserDeviceCard extends HookConsumerWidget {
     final theme = Theme.of(context);
     final strings = KaserStrings.of(context);
     final identity = ref.watch(kaserIdentityProvider);
+    final hasAnyProfile = ref.watch(hasAnyProfileProvider).value ?? false;
 
     useEffect(() {
       final ref2 = ref;
@@ -392,9 +651,24 @@ class KaserDeviceCard extends HookConsumerWidget {
           }
         },
       );
+      if (!_networkListenerInstalled) {
+        _networkListenerInstalled = true;
+        _kSystemChannel.setMethodCallHandler((call) async {
+          if (call.method == 'onNetworkAvailable') {
+            final any = ref2.read(hasAnyProfileProvider).value ?? false;
+            if (!any) {
+              unawaited(kaserEnsureSetup(ref2));
+            }
+          }
+        });
+      }
       return () {
         timer.cancel();
         lifecycle.dispose();
+        if (_networkListenerInstalled) {
+          _kSystemChannel.setMethodCallHandler(null);
+          _networkListenerInstalled = false;
+        }
       };
     }, const []);
 
@@ -405,6 +679,17 @@ class KaserDeviceCard extends HookConsumerWidget {
     final loaded = ref.watch(kaserApprovedLoadedProvider);
     final regState = ref.watch(kaserRegStateProvider);
     final retryAttempt = useRef(0);
+
+    // Fallback periodic retry when 0 profiles are loaded for an approved device (e.g. offline first launch).
+    useEffect(() {
+      if (hasAnyProfile || approved != true) return null;
+      final retryTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+        if (!kaserSyncing.value) {
+          unawaited(kaserEnsureSetup(ref));
+        }
+      });
+      return retryTimer.cancel;
+    }, [hasAnyProfile, approved == true]);
 
     useEffect(() {
       if (approved == true ||

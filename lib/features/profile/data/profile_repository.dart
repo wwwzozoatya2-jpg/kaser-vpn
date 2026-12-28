@@ -350,12 +350,18 @@ class ProfileRepositoryImpl with ExceptionHandler, InfraLogger implements Profil
       TaskEither.fromEither(_configOptionRepo.fullOptionsOverrided(profileOverride))
           .mapLeft((configOptionFailure) => ProfileFailure.invalidConfig(null, configOptionFailure))
           .flatMap(
-            (overridedOptions) => _singbox
-                .changeOptions(overridedOptions)
-                .mapLeft(ProfileFailure.invalidConfig)
-                .flatMap(
-                  (_) => _singbox.validateConfigByPath(path, tempPath, debug).mapLeft(ProfileFailure.invalidConfig),
-                ),
+            (overridedOptions) => TaskEither<ProfileFailure, Unit>(() async {
+              final optRes = await _singbox.changeOptions(overridedOptions).run();
+              optRes.match(
+                (err) => loggy.warning('changeOptions warning during validateConfig; continuing validation'),
+                (_) {},
+              );
+              final valRes = await _singbox
+                  .validateConfigByPath(path, tempPath, debug)
+                  .mapLeft(ProfileFailure.invalidConfig)
+                  .run();
+              return valRes;
+            }),
           );
 
   @override

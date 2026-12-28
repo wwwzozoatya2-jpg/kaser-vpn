@@ -151,7 +151,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   if (mutexError == ERROR_ALREADY_EXISTS)
   {
-    HWND handle = FindWindowA(NULL, "Hiddify");
+    HWND handle = FindWindowA(NULL, "Kaser VPN");
     if (handle != nullptr)
     {
       WINDOWPLACEMENT place = {sizeof(WINDOWPLACEMENT)};

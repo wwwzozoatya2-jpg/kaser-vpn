@@ -1,6 +1,6 @@
 {
   "common": {
-    "appTitle": "Hiddify",
+    "appTitle": "Kaser VPN",
     "start": "Mulai",
     "version": "Versi",
     "ok": "Oke",
@@ -98,7 +98,7 @@
   "intro": {
     "banner": "Semua yang Anda butuhkan untuk internet tanpa batasan",
     "termsAndPolicyCaution(rich)": "Dengan melanjutkan, Anda menyetujui ${tap(@:pages.about.termsAndConditions)}",
-    "info(rich)": "Dibuat dengan ❤️ oleh Hiddify. ${tap_source(Sumber terbuka)} dan ${tap_license(Lisensi)}"
+    "info(rich)": "Dibuat dengan ❤️ oleh Kaser VPN. ${tap_source(Sumber terbuka)} dan ${tap_license(Lisensi)}"
   },
   "pages": {
     "home": {
@@ -218,7 +218,7 @@
         "share": "Bagikan",
         "edit": "Edit",
         "shareTitle": "Bagikan proxy",
-        "configHint": "Hanya proxy ini, beserta proxy lain yang dilewatinya. Hiddify mengimpornya seperti konfigurasi lainnya.",
+        "configHint": "Hanya proxy ini, beserta proxy lain yang dilewatinya. Kaser VPN mengimpornya seperti konfigurasi lainnya.",
         "editTitle": "Edit sebagai profil baru",
         "editMsg": "“${name}” disalin ke profil baru yang bisa Anda edit. Aslinya tidak berubah, karena langganan mengganti proxy-nya setiap kali diperbarui.",
         "editConfirm": "Salin dan edit",
@@ -238,7 +238,7 @@
         "received": "Diterima dari ponsel",
         "from": "Dari $address",
         "page": {
-          "title": "Kirim ke Hiddify di TV",
+          "title": "Kirim ke Kaser VPN di TV",
           "intro": "Tambahkan langganan ke TV dalam empat langkah cepat, tanpa mengetik dengan remote.",
           "steps": {
             "network": {
@@ -277,7 +277,7 @@
       "updateSubscriptions": "Perbarui langganan",
       "share": {
         "title": "Bagikan profil",
-        "scanHint": "Pindai dengan Hiddify di perangkat lain untuk menambahkan profil ini",
+        "scanHint": "Pindai dengan Kaser VPN di perangkat lain untuk menambahkan profil ini",
         "link": "Tautan langganan",
         "config": "Konfigurasi",
         "configHint": "JSON lengkap yang dijalankan profil ini, termasuk pengaturan Anda",
@@ -288,9 +288,9 @@
         "tooLargeToCopy": "Terlalu besar untuk papan klip: bagikan atau simpan sebagai berkas",
         "toTv": {
           "button": "Kirim ke TV",
-          "scanHint": "Di TV, buka Hiddify dan ketuk + untuk menambah profil, lalu pindai kode yang muncul. Kedua perangkat harus terhubung ke Wi-Fi yang sama.",
+          "scanHint": "Di TV, buka Kaser VPN dan ketuk + untuk menambah profil, lalu pindai kode yang muncul. Kedua perangkat harus terhubung ke Wi-Fi yang sama.",
           "sent": "Terkirim. Tekan Impor di TV untuk menambahkannya.",
-          "notTvCode": "Itu bukan kode TV Hiddify. Di TV, ketuk + untuk menambah profil agar kodenya muncul.",
+          "notTvCode": "Itu bukan kode TV Kaser VPN. Di TV, ketuk + untuk menambah profil agar kodenya muncul.",
           "expired": "TV tidak lagi menerima tautan dengan kode ini. Buka lagi layar tambah profil di TV dan pindai kode yang baru.",
           "busy": "Terlalu banyak tautan yang menunggu di TV. Impor atau buang tautan itu di TV, lalu coba lagi.",
           "unreachable": "Tidak dapat menjangkau TV. Pastikan ponsel dan TV berada di jaringan Wi-Fi yang sama."
@@ -955,7 +955,7 @@
       "updateNow": "Perbarui sekarang",
       "downloading": "Mengunduh…",
       "installing": "Memulai pemasang…",
-      "allowInstall": "Izinkan Hiddify memasang aplikasi di pengaturan yang terbuka, lalu coba lagi.",
+      "allowInstall": "Izinkan Kaser VPN memasang aplikasi di pengaturan yang terbuka, lalu coba lagi.",
       "failed": "Pembaruan tidak dapat dipasang.",
       "openPage": "Buka halaman rilis",
       "tryAgain": "Coba lagi"
@@ -1002,7 +1002,7 @@
         "someApps": "Peramban dan sebagian besar aplikasi",
         "switched": "Beralih ke mode proxy sistem. Anda dapat mengubahnya di Pengaturan.",
         "waitingTitle": "Menunggu izin administrator",
-        "waitingMsg": "Hiddify menunggu Anda mengizinkan mode VPN.",
+        "waitingMsg": "Kaser VPN menunggu Anda mengizinkan mode VPN.",
         "waitingWhere": "Di jendela yang terbuka:",
         "waitingWindows": "Klik “Yes”.",
         "waitingMac": "Masukkan kata sandi Mac Anda dan konfirmasi.",
@@ -1019,22 +1019,22 @@
         "helpProsTitle": "Kelebihan",
         "helpConsTitle": "Perlu diingat",
         "helpVpn": {
-          "what": "Hiddify menambahkan jaringan virtual ke komputer Anda, dan lalu lintas internet setiap aplikasi lewat di sana dengan sendirinya: peramban, Telegram, game, pembaruan, dan lainnya. Tidak ada yang perlu diatur di setiap aplikasi.",
+          "what": "Kaser VPN menambahkan jaringan virtual ke komputer Anda, dan lalu lintas internet setiap aplikasi lewat di sana dengan sendirinya: peramban, Telegram, game, pembaruan, dan lainnya. Tidak ada yang perlu diatur di setiap aplikasi.",
           "pros": [
-            "Setiap aplikasi lewat Hiddify, tanpa pengaturan di tiap aplikasi.",
+            "Setiap aplikasi lewat Kaser VPN, tanpa pengaturan di tiap aplikasi.",
             "Aplikasi yang mengabaikan pengaturan proxy, seperti Telegram dan game, ikut berfungsi.",
-            "Pencarian nama (DNS) juga lewat Hiddify, jadi situs yang diblokir dengan cara itu ikut terbuka."
+            "Pencarian nama (DNS) juga lewat Kaser VPN, jadi situs yang diblokir dengan cara itu ikut terbuka."
           ],
           "cons": [
-            "Pertama kali, komputer Anda meminta izin administrator untuk memasang layanan latar belakang Hiddify. Setelah itu, koneksi berjalan tanpa permintaan lagi.",
+            "Pertama kali, komputer Anda meminta izin administrator untuk memasang layanan latar belakang Kaser VPN. Setelah itu, koneksi berjalan tanpa permintaan lagi.",
             "Matikan aplikasi VPN lain saat Anda memakainya: dua sekaligus saling mengganggu."
           ]
         },
         "helpSystemProxy": {
-          "what": "Hiddify mengubah pengaturan proxy komputer Anda. Aplikasi yang mengikuti pengaturan itu, seperti peramban web, mengirim lalu lintasnya lewat Hiddify; sisanya tersambung langsung, seolah Hiddify mati.",
+          "what": "Kaser VPN mengubah pengaturan proxy komputer Anda. Aplikasi yang mengikuti pengaturan itu, seperti peramban web, mengirim lalu lintasnya lewat Kaser VPN; sisanya tersambung langsung, seolah Kaser VPN mati.",
           "pros": [
             "Tidak perlu izin administrator.",
-            "Cepat dinyalakan dan dimatikan, dan Hiddify mengembalikan pengaturan saat Anda memutuskan koneksi.",
+            "Cepat dinyalakan dan dimatikan, dan Kaser VPN mengembalikan pengaturan saat Anda memutuskan koneksi.",
             "Berjalan berdampingan dengan alat jaringan lain di komputer Anda."
           ],
           "cons": [
@@ -1135,18 +1135,18 @@
       "scrubSecrets": "Menghapus IP, domain, dan kunci",
       "encryptingLogs": "Mengenkripsi log",
       "notEncrypted": "Log tidak terenkripsi",
-      "title": "Hiddify mengalami crash terakhir kali",
+      "title": "Kaser VPN mengalami crash terakhir kali",
       "msg": "Kirim laporan agar kami bisa memperbaikinya. Log ikut terkirim.",
-      "sendHiddify": "Kirim ke Hiddify",
+      "sendHiddify": "Kirim ke Kaser VPN",
       "sendHiddifyMsg": "Aplikasi mengunggah laporan sendiri",
       "sent": "Laporan terkirim. Terima kasih!",
       "sendFailed": "Laporan tidak bisa dikirim. Coba lewat email atau Telegram.",
-      "subject": "Laporan crash Hiddify",
+      "subject": "Laporan crash Kaser VPN",
       "problemTitle": "Laporkan masalah",
       "problemMsg": "Ceritakan apa yang salah. Log ikut terkirim.",
       "description": "Apa yang terjadi? (opsional)",
       "descriptionHint": "Apa yang Anda lakukan, apa yang Anda harapkan, dan apa yang malah Anda lihat",
-      "problemSubject": "Laporan masalah Hiddify",
+      "problemSubject": "Laporan masalah Kaser VPN",
       "back": "Kembali",
       "chooseHow": "Bagaimana Anda ingin mengirimnya?",
       "steps": {
@@ -1166,8 +1166,8 @@
         "openGithubMsg": "Masuk ke GitHub. Deskripsi, platform, versi, dan sistem Anda sudah terisi.",
         "openGithubButton": "Buka GitHub",
         "dropInIssue": "Lampirkan laporan lalu tekan Create",
-        "telegramPrivate": "Privat: hanya tim dukungan Hiddify yang melihat laporan.",
-        "emailPrivate": "Privat: hanya tim Hiddify yang membaca laporan.",
+        "telegramPrivate": "Privat: hanya tim dukungan Kaser VPN yang melihat laporan.",
+        "emailPrivate": "Privat: hanya tim Kaser VPN yang membaca laporan.",
         "attachInChat": "Lampirkan laporan di chat bot lalu kirim",
         "attachHow": "Seret file ke dalam, atau gunakan ikon klip kertas",
         "dropInIssueHow": "Seret file ke Additional Context, atau ketuk bilah di bawah kotak itu",
@@ -1181,7 +1181,7 @@
         "step1Msg": "Setelah itu mati sendiri",
         "step2": "Sambungkan lagi dan buat masalahnya terjadi",
         "step2Msg": "Lakukan persis yang Anda lakukan saat masalah muncul",
-        "step2Connected": "Hiddify menyambung ulang sendiri untuk mulai mencatat. Sekarang ulangi hal yang tadi bermasalah.",
+        "step2Connected": "Kaser VPN menyambung ulang sendiri untuk mulai mencatat. Sekarang ulangi hal yang tadi bermasalah.",
         "step3": "Kembali ke sini dan kirim laporan Anda",
         "step3Msg": "Buka lagi “Laporkan masalah”, lalu jelaskan apa yang Anda lihat",
         "privacy": "IP, domain, dan kunci dihapus sebelum apa pun keluar dari perangkat Anda. Log kembali normal setelah $minutes menit.",
@@ -1257,7 +1257,7 @@
         "Buka pengaturan proksi aplikasi",
         "Pilih SOCKS5 atau HTTP",
         "Masukkan nilai di bawah · ketuk untuk menyalin",
-        "Biarkan Hiddify terhubung"
+        "Biarkan Kaser VPN terhubung"
       ],
       "hint": "Mode proksi · cara memakai",
       "setPassword": "Atur kata sandi",
@@ -1278,21 +1278,21 @@
     },
     "dbNewerThanApp": {
       "title": "Data tersimpan berasal dari versi yang lebih baru",
-      "msg": "Profil dan pengaturan Anda disimpan oleh versi Hiddify yang lebih baru, dan versi lama ini tidak dapat membacanya. Pasang versi terbaru untuk menyimpannya, atau hapus untuk memakai versi ini.",
+      "msg": "Profil dan pengaturan Anda disimpan oleh versi Kaser VPN yang lebih baru, dan versi lama ini tidak dapat membacanya. Pasang versi terbaru untuk menyimpannya, atau hapus untuk memakai versi ini.",
       "deleteData": "Hapus data",
       "deleteConfirm": "Data tersimpan dihapus. Langganan dan profil lokal Anda ditambahkan kembali jika memungkinkan; yang lain yang disimpan oleh versi lebih baru hilang.",
       "downloadLatest": "Unduh versi terbaru"
     },
     "dbBroken": {
       "title": "Data tersimpan tidak dapat dibuka",
-      "msg": "Hiddify tidak dapat membuka profil yang tersimpan. Hapus data tersimpan untuk memulai dari awal: langganan dan profil lokal Anda ditambahkan kembali jika memungkinkan, dan pengaturan Anda tetap disimpan.",
+      "msg": "Kaser VPN tidak dapat membuka profil yang tersimpan. Hapus data tersimpan untuk memulai dari awal: langganan dan profil lokal Anda ditambahkan kembali jika memungkinkan, dan pengaturan Anda tetap disimpan.",
       "wipeData": "Hapus data",
-      "wipeConfirm": "Data tersimpan dihapus dan Hiddify dimulai dari awal. Profil yang masih bisa dibaca ditambahkan kembali; sisanya tidak dapat dipulihkan.",
+      "wipeConfirm": "Data tersimpan dihapus dan Kaser VPN dimulai dari awal. Profil yang masih bisa dibaca ditambahkan kembali; sisanya tidak dapat dipulihkan.",
       "copyError": "Salin kesalahan"
     },
     "telegramChannel": {
-      "title": "Gabung dengan Hiddify di Telegram",
-      "msg": "Ikuti kanal resmi Hiddify untuk berita, rilis baru, dan tips agar tetap terhubung.",
+      "title": "Gabung dengan Kaser VPN di Telegram",
+      "msg": "Ikuti kanal resmi Kaser VPN untuk berita, rilis baru, dan tips agar tetap terhubung.",
       "join": "Gabung kanal"
     }
   },

@@ -1,0 +1,391 @@
+package com.hiddify.hiddify.bg
+
+import android.os.Build
+import android.util.Base64
+import android.util.Log
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.BufferedInputStream
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.security.SecureRandom
+import java.security.cert.X509Certificate
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.regex.Pattern
+import javax.net.ssl.SNIHostName
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.SSLSocketFactory
+import javax.net.ssl.TrustManager
+import javax.net.ssl.X509TrustManager
+
+/**
+ * Android local TCP injector running inside VPNService / BoxService.
+ *
+ * Calls [protectSocket] on every outbound TCP socket before connect() so traffic never loops back
+ * into tun0, and never logs host, proxy, user, password, SNI, or payload content.
+ */
+class KaserSshInjector(private val protectSocket: (Socket) -> Unit) {
+
+    data class PayloadChunk(val data: String, val delayBeforeMs: Long)
+
+    data class Entry(
+        val host: String,
+        val port: Int,
+        val mode: String,
+        val sni: String,
+        val alpn: List<String>,
+        val allowInsecure: Boolean,
+        val proxyHost: String,
+        val proxyPort: Int,
+        val proxyUser: String,
+        val proxyPass: String,
+        val payload: String,
+        val localPort: Int,
+    )
+
+    private val servers = CopyOnWriteArrayList<ServerSocket>()
+    private val activeSockets = CopyOnWriteArrayList<Socket>()
+
+    @Volatile
+    private var running = false
+
+    @Volatile
+    private var executor: ExecutorService? = null
+
+    fun startFromFile(file: File) {
+        if (!file.exists()) {
+            stop()
+            return
+        }
+        val entries = runCatching { parseFile(file) }.getOrElse {
+            Log.w(TAG, "could not parse ssh injector config: ${it.javaClass.simpleName}")
+            stop()
+            return
+        }
+        start(entries)
+    }
+
+    fun start(entries: List<Entry>) {
+        stop()
+        if (entries.isEmpty()) return
+
+        running = true
+        val pool = Executors.newCachedThreadPool()
+        executor = pool
+        val loopback = InetAddress.getByName("127.0.0.1")
+
+        for (entry in entries) {
+            runCatching {
+                val server = ServerSocket(entry.localPort, 32, loopback)
+                servers.add(server)
+                pool.execute { acceptLoop(server, entry, pool) }
+                Log.i(TAG, "listener started (mode=${entry.mode}, localPort=${entry.localPort})")
+            }.onFailure {
+                Log.w(TAG, "failed to bind local port ${entry.localPort}: ${it.javaClass.simpleName}")
+            }
+        }
+    }
+
+    fun stop() {
+        running = false
+        for (server in servers) {
+            runCatching { server.close() }
+        }
+        servers.clear()
+        for (socket in activeSockets) {
+            runCatching { socket.close() }
+        }
+        activeSockets.clear()
+        executor?.shutdownNow()
+        executor = null
+    }
+
+    private fun acceptLoop(server: ServerSocket, entry: Entry, pool: ExecutorService) {
+        while (running && !server.isClosed) {
+            val client = try {
+                server.accept()
+            } catch (_: Exception) {
+                break
+            }
+            activeSockets.add(client)
+            pool.execute { handleClient(client, entry, pool) }
+        }
+    }
+
+    private fun handleClient(client: Socket, entry: Entry, pool: ExecutorService) {
+        var upstream: Socket? = null
+        try {
+            client.tcpNoDelay = true
+            upstream = connectUpstream(entry)
+            activeSockets.add(upstream)
+            val target = upstream
+            val t1 = pool.submit { pipe(client.getInputStream(), target.getOutputStream()) }
+            val t2 = pool.submit { pipe(target.getInputStream(), client.getOutputStream()) }
+            runCatching { t1.get() }
+            runCatching { t2.get() }
+        } catch (e: Exception) {
+            Log.d(TAG, "ssh tunnel closed (mode=${entry.mode}): ${e.javaClass.simpleName}")
+        } finally {
+            activeSockets.remove(client)
+            upstream?.let {
+                activeSockets.remove(it)
+                runCatching { it.close() }
+            }
+            runCatching { client.close() }
+        }
+    }
+
+    private fun connectUpstream(entry: Entry): Socket {
+        val useProxy = entry.proxyHost.isNotEmpty() &&
+            entry.proxyPort > 0 &&
+            (entry.mode == "proxy_payload" || entry.mode == "tls_sni" || entry.mode == "tls_payload")
+        val dialHost = if (useProxy) entry.proxyHost else entry.host
+        val dialPort = if (useProxy) entry.proxyPort else entry.port
+
+        val tcp = Socket()
+        tcp.tcpNoDelay = true
+        tcp.soTimeout = READ_TIMEOUT_MS
+        protectSocket(tcp)
+        tcp.connect(InetSocketAddress(dialHost, dialPort), CONNECT_TIMEOUT_MS)
+
+        return when (entry.mode) {
+            "direct" -> {
+                tcp.soTimeout = 0
+                tcp
+            }
+            "direct_payload", "proxy_payload" -> {
+                sendPayload(tcp.getOutputStream(), entry)
+                val input = readHttpResponse(tcp.getInputStream())
+                tcp.soTimeout = 0
+                BufferedSocket(tcp, input)
+            }
+            "tls_sni", "tls_payload" -> {
+                val sniHost = entry.sni.ifEmpty { entry.host }
+                val factory = buildSslSocketFactory(entry.allowInsecure)
+                val ssl = factory.createSocket(tcp, sniHost, dialPort, true) as SSLSocket
+                ssl.soTimeout = READ_TIMEOUT_MS
+                val params = ssl.sslParameters
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
+                    sniHost.isNotEmpty() &&
+                    !IP_LITERAL_REGEX.matcher(sniHost).matches()
+                ) {
+                    runCatching { params.serverNames = listOf(SNIHostName(sniHost)) }
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && entry.alpn.isNotEmpty()) {
+                    params.applicationProtocols = entry.alpn.toTypedArray()
+                }
+                ssl.sslParameters = params
+                ssl.startHandshake()
+                if (entry.mode == "tls_payload") {
+                    sendPayload(ssl.getOutputStream(), entry)
+                    val input = readHttpResponse(ssl.getInputStream())
+                    ssl.soTimeout = 0
+                    BufferedSocket(ssl, input)
+                } else {
+                    ssl.soTimeout = 0
+                    ssl
+                }
+            }
+            else -> {
+                tcp.soTimeout = 0
+                tcp
+            }
+        }
+    }
+
+    private fun buildSslSocketFactory(allowInsecure: Boolean): SSLSocketFactory {
+        if (!allowInsecure) {
+            return SSLSocketFactory.getDefault() as SSLSocketFactory
+        }
+        val trustAll = arrayOf<TrustManager>(object : X509TrustManager {
+            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+            override fun checkClientTrusted(chain: Array<X509Certificate>?, authType: String?) {}
+            override fun checkServerTrusted(chain: Array<X509Certificate>?, authType: String?) {}
+        })
+        val ctx = SSLContext.getInstance("TLS")
+        ctx.init(null, trustAll, SecureRandom())
+        return ctx.socketFactory
+    }
+
+    private fun sendPayload(out: OutputStream, entry: Entry) {
+        val chunks = renderPayload(
+            rawTemplate = entry.payload,
+            host = entry.host,
+            port = entry.port,
+            proxyUser = if (entry.mode == "proxy_payload") entry.proxyUser else "",
+            proxyPass = if (entry.mode == "proxy_payload") entry.proxyPass else "",
+        )
+        for (chunk in chunks) {
+            if (chunk.delayBeforeMs > 0) {
+                Thread.sleep(chunk.delayBeforeMs)
+            }
+            out.write(chunk.data.toByteArray(Charsets.UTF_8))
+            out.flush()
+        }
+    }
+
+    /** Reads HTTP status line + headers up to CRLF CRLF without discarding trailing SSH banner bytes. */
+    private fun readHttpResponse(rawIn: InputStream): BufferedInputStream {
+        val input = BufferedInputStream(rawIn, 8192)
+        val headerBytes = ByteArrayOutputStream()
+        var state = 0
+        while (headerBytes.size() < 16384) {
+            val b = input.read()
+            if (b == -1) throw java.io.IOException("Upstream closed before HTTP response")
+            headerBytes.write(b)
+            state = when {
+                state == 0 && b == 0x0D -> 1
+                state == 1 && b == 0x0A -> 2
+                state == 2 && b == 0x0D -> 3
+                state == 3 && b == 0x0A -> 4
+                b == 0x0D -> 1
+                else -> 0
+            }
+            if (state == 4) break
+        }
+        if (state != 4) throw java.io.IOException("Invalid HTTP response header")
+        val firstLine = headerBytes.toString(Charsets.ISO_8859_1.name()).lineSequence().firstOrNull().orEmpty().trim()
+        if (!HTTP_OK_REGEX.matcher(firstLine).find()) {
+            throw java.io.IOException("Proxy rejected payload")
+        }
+        return input
+    }
+
+    private fun pipe(input: InputStream, output: OutputStream) {
+        val buf = ByteArray(16384)
+        try {
+            while (true) {
+                val n = input.read(buf)
+                if (n <= 0) break
+                output.write(buf, 0, n)
+                output.flush()
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private class BufferedSocket(
+        private val delegate: Socket,
+        private val bufferedIn: BufferedInputStream,
+    ) : Socket() {
+        override fun getInputStream(): InputStream = bufferedIn
+        override fun getOutputStream(): OutputStream = delegate.getOutputStream()
+        override fun close() = delegate.close()
+        override fun isClosed(): Boolean = delegate.isClosed
+    }
+
+    companion object {
+        private const val TAG = "A/KaserSshInj"
+        private const val CONNECT_TIMEOUT_MS = 15_000
+        private const val READ_TIMEOUT_MS = 15_000
+        private const val DELAY_SPLIT_MS = 200L
+        private const val DEFAULT_UA =
+            "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
+        private val HTTP_OK_REGEX = Pattern.compile("^HTTP/\\d\\.\\d\\s+(1\\d\\d|2\\d\\d)\\b")
+        private val SPLIT_REGEX = Pattern.compile("\\[(delay_split|split)]", Pattern.CASE_INSENSITIVE)
+        private val IP_LITERAL_REGEX = Pattern.compile("^(?:(?:\\d{1,3}\\.){3}\\d{1,3}|[0-9a-fA-F:]+)$")
+
+        fun renderPayload(
+            rawTemplate: String,
+            host: String,
+            port: Int,
+            proxyUser: String,
+            proxyPass: String,
+            userAgent: String = DEFAULT_UA,
+        ): List<PayloadChunk> {
+            var tpl = rawTemplate.ifEmpty {
+                "CONNECT [host_port] [protocol][crlf]Host: [host_port][crlf][crlf]"
+            }
+            val hostPort = "$host:$port"
+            fun rep(tok: String, v: String) {
+                tpl = tpl.replace(tok, v, ignoreCase = true)
+            }
+            rep("[host_port]", hostPort)
+            rep("[host]", host)
+            rep("[port]", port.toString())
+            rep("[protocol]", "HTTP/1.1")
+            rep("[ua]", userAgent)
+            rep("[crlf]", "\r\n")
+            rep("[lf]", "\n")
+            rep("[cr]", "\r")
+
+            if (proxyUser.isNotEmpty() && !tpl.lowercase().contains("proxy-authorization:")) {
+                val basic = Base64.encodeToString("$proxyUser:$proxyPass".toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+                val authLine = "Proxy-Authorization: Basic $basic\r\n"
+                val endIdx = tpl.indexOf("\r\n\r\n")
+                tpl = if (endIdx >= 0) {
+                    tpl.substring(0, endIdx) + "\r\n" + authLine + "\r\n" + tpl.substring(endIdx + 4)
+                } else {
+                    val lf = tpl.indexOf("\r\n")
+                    if (lf >= 0) tpl.substring(0, lf + 2) + authLine + tpl.substring(lf + 2) else tpl
+                }
+            }
+
+            if (!tpl.contains("[split]", ignoreCase = true) &&
+                !tpl.contains("[delay_split]", ignoreCase = true) &&
+                !tpl.endsWith("\r\n\r\n") &&
+                !tpl.endsWith("\n\n")
+            ) {
+                tpl += if (tpl.endsWith("\r\n")) "\r\n" else "\r\n\r\n"
+            }
+
+            val chunks = mutableListOf<PayloadChunk>()
+            val matcher = SPLIT_REGEX.matcher(tpl)
+            var cursor = 0
+            var nextDelay = 0L
+            while (matcher.find()) {
+                val part = tpl.substring(cursor, matcher.start())
+                if (part.isNotEmpty()) chunks.add(PayloadChunk(part, nextDelay))
+                val marker = matcher.group(1)?.lowercase() ?: "split"
+                nextDelay = if (marker == "delay_split") DELAY_SPLIT_MS else 0L
+                cursor = matcher.end()
+            }
+            val tail = tpl.substring(cursor)
+            if (tail.isNotEmpty()) chunks.add(PayloadChunk(tail, nextDelay))
+            if (chunks.isEmpty()) chunks.add(PayloadChunk(tpl, 0L))
+            return chunks
+        }
+
+        fun parseFile(file: File): List<Entry> {
+            val arr = JSONArray(file.readText(Charsets.UTF_8))
+            val out = mutableListOf<Entry>()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val host = o.optString("host").trim()
+                val port = o.optInt("port", 22)
+                val localPort = o.optInt("local_port", 18401 + i)
+                if (host.isEmpty() || port <= 0 || localPort <= 0) continue
+                val alpnArr = o.optJSONArray("alpn") ?: JSONArray()
+                val alpn = (0 until alpnArr.length()).mapNotNull { idx ->
+                    alpnArr.optString(idx).trim().takeIf { it.isNotEmpty() }
+                }
+                out.add(
+                    Entry(
+                        host = host,
+                        port = port,
+                        mode = o.optString("mode", "direct").trim().lowercase(),
+                        sni = o.optString("sni").trim(),
+                        alpn = alpn,
+                        allowInsecure = o.optBoolean("allow_insecure", false),
+                        proxyHost = o.optString("proxy_host").trim(),
+                        proxyPort = o.optInt("proxy_port", 0),
+                        proxyUser = o.optString("proxy_user"),
+                        proxyPass = o.optString("proxy_pass"),
+                        payload = o.optString("payload"),
+                        localPort = localPort,
+                    )
+                )
+            }
+            return out
+        }
+    }
+}

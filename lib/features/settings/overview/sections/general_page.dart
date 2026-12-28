@@ -109,6 +109,28 @@ class GeneralPage extends HookConsumerWidget {
               value: ref.watch(Preferences.connectOnBoot),
               onChanged: ref.read(Preferences.connectOnBoot.notifier).update,
             ),
+            ListTile(
+              leading: const Icon(Icons.vpn_lock_rounded),
+              title: Text(strings.alwaysOnVpnTitle),
+              subtitle: Text(strings.alwaysOnVpnHint),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () async {
+                try {
+                  await const MethodChannel('kaser.vpn/system').invokeMethod<void>('openVpnSettings');
+                } catch (_) {}
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.battery_saver_rounded),
+              title: Text(strings.batteryOptTitle),
+              subtitle: Text(strings.batteryOptHint),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () async {
+                try {
+                  await const MethodChannel('kaser.vpn/system').invokeMethod<void>('requestIgnoreBatteryOptimization');
+                } catch (_) {}
+              },
+            ),
             SwitchListTile.adaptive(
               title: Text(t.pages.settings.general.dynamicNotification),
               secondary: const Icon(Icons.speed_rounded),

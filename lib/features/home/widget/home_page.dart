@@ -64,6 +64,24 @@ class HomePage extends HookConsumerWidget {
           //           tooltip: t.profile.add.buttonText,
           //         )),
           Semantics(
+            key: const ValueKey("profile_refresh_button"),
+            label: t.pages.profiles.update,
+            child: ValueListenableBuilder<bool>(
+              valueListenable: kaserSyncing,
+              builder: (context, syncing, _) => IconButton(
+                tooltip: t.pages.profiles.update,
+                onPressed: syncing ? null : () => kaserRefreshWithFeedback(context, ref),
+                icon: syncing
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Icon(Icons.refresh_rounded, color: theme.colorScheme.primary),
+              ),
+            ),
+          ),
+          Semantics(
             key: const ValueKey("profile_add_button"),
             label: t.pages.profiles.add,
             child: IconButton(
@@ -129,7 +147,8 @@ class HomePage extends HookConsumerWidget {
                                   isMain: true,
                                   margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                                 ),
-                                _ => const Text(""),
+                                AsyncData(value: null) => const _KaserEmptyServersCard(),
+                                _ => const SizedBox.shrink(),
                               },
                               const KaserDeviceCard(),
                               const SliverToBoxAdapter(
@@ -285,6 +304,57 @@ class _KaserConnectedTimer extends HookConsumerWidget {
             color: KaserPalette.text,
             fontFeatures: const [FontFeature.tabularFigures()],
             letterSpacing: 1,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Shown on HomePage when an approved device has no profile loaded yet (e.g. offline first launch),
+/// giving the user a prominent retry button with live spinner feedback.
+class _KaserEmptyServersCard extends ConsumerWidget {
+  const _KaserEmptyServersCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final approved = ref.watch(kaserApprovedProvider);
+    final loaded = ref.watch(kaserApprovedLoadedProvider);
+    if (!loaded || approved == false) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    final strings = KaserStrings.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      child: Card(
+        margin: EdgeInsets.zero,
+        color: KaserPalette.glass,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: ValueListenableBuilder<bool>(
+            valueListenable: kaserSyncing,
+            builder: (context, syncing, _) => Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  strings.loadServersHint,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                ),
+                const Gap(10),
+                FilledButton.icon(
+                  onPressed: syncing ? null : () => kaserRefreshWithFeedback(context, ref),
+                  icon: syncing
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.refresh_rounded, size: 18),
+                  label: Text(strings.loadServers),
+                ),
+              ],
+            ),
           ),
         ),
       ),

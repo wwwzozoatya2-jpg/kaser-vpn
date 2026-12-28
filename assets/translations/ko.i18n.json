@@ -1,6 +1,6 @@
 {
   "common": {
-    "appTitle": "Hiddify",
+    "appTitle": "Kaser VPN",
     "start": "시작",
     "version": "버전",
     "ok": "확인",
@@ -98,7 +98,7 @@
   "intro": {
     "banner": "제한 없는 인터넷에 필요한 모든 것",
     "termsAndPolicyCaution(rich)": "계속하면 ${tap(@:pages.about.termsAndConditions)}에 동의하는 것입니다",
-    "info(rich)": "Hiddify가 ❤️를 담아 만들었습니다. ${tap_source(오픈 소스)} 및 ${tap_license(라이선스)}"
+    "info(rich)": "Kaser VPN가 ❤️를 담아 만들었습니다. ${tap_source(오픈 소스)} 및 ${tap_license(라이선스)}"
   },
   "pages": {
     "home": {
@@ -218,7 +218,7 @@
         "share": "공유",
         "edit": "편집",
         "shareTitle": "프록시 공유",
-        "configHint": "이 프록시와 이 프록시가 거쳐 가는 프록시만 포함합니다. Hiddify에서 다른 구성처럼 가져올 수 있습니다.",
+        "configHint": "이 프록시와 이 프록시가 거쳐 가는 프록시만 포함합니다. Kaser VPN에서 다른 구성처럼 가져올 수 있습니다.",
         "editTitle": "새 프로필로 편집",
         "editMsg": "“${name}”을(를) 편집할 수 있는 새 프로필로 복사합니다. 구독은 업데이트할 때마다 프록시를 교체하므로 원본은 그대로 둡니다.",
         "editConfirm": "복사해서 편집",
@@ -238,7 +238,7 @@
         "received": "휴대폰에서 받았습니다",
         "from": "$address에서",
         "page": {
-          "title": "TV의 Hiddify로 보내기",
+          "title": "TV의 Kaser VPN로 보내기",
           "intro": "리모컨으로 입력할 필요 없이 네 단계로 TV에 구독을 추가하세요.",
           "steps": {
             "network": {
@@ -277,7 +277,7 @@
       "updateSubscriptions": "구독 업데이트",
       "share": {
         "title": "프로필 공유",
-        "scanHint": "다른 기기의 Hiddify로 스캔하면 이 프로필이 추가됩니다",
+        "scanHint": "다른 기기의 Kaser VPN로 스캔하면 이 프로필이 추가됩니다",
         "link": "구독 링크",
         "config": "구성",
         "configHint": "이 프로필이 실행하는 전체 JSON(내 설정 포함)",
@@ -288,9 +288,9 @@
         "tooLargeToCopy": "클립보드에 넣기에는 너무 큽니다. 파일로 공유하거나 저장하세요",
         "toTv": {
           "button": "TV로 보내기",
-          "scanHint": "TV에서 Hiddify를 열고 +를 탭해 프로필 추가를 선택한 뒤 표시되는 코드를 스캔하세요. 두 기기가 같은 Wi-Fi에 있어야 합니다.",
+          "scanHint": "TV에서 Kaser VPN를 열고 +를 탭해 프로필 추가를 선택한 뒤 표시되는 코드를 스캔하세요. 두 기기가 같은 Wi-Fi에 있어야 합니다.",
           "sent": "보냈습니다. TV에서 가져오기를 눌러 추가하세요.",
-          "notTvCode": "Hiddify TV 코드가 아닙니다. TV에서 +를 탭해 프로필 추가를 열면 코드가 표시됩니다.",
+          "notTvCode": "Kaser VPN TV 코드가 아닙니다. TV에서 +를 탭해 프로필 추가를 열면 코드가 표시됩니다.",
           "expired": "이 코드로는 TV가 더 이상 링크를 받지 않습니다. TV에서 프로필 추가 화면을 다시 열고 새 코드를 스캔하세요.",
           "busy": "TV에 대기 중인 링크가 너무 많습니다. TV에서 가져오거나 버린 뒤 다시 시도하세요.",
           "unreachable": "TV에 연결할 수 없습니다. 휴대폰과 TV가 같은 Wi-Fi 네트워크에 있는지 확인하세요."
@@ -955,7 +955,7 @@
       "updateNow": "지금 업데이트",
       "downloading": "다운로드 중…",
       "installing": "설치 프로그램 시작 중…",
-      "allowInstall": "열린 설정 화면에서 Hiddify의 앱 설치를 허용한 뒤 다시 시도하세요.",
+      "allowInstall": "열린 설정 화면에서 Kaser VPN의 앱 설치를 허용한 뒤 다시 시도하세요.",
       "failed": "업데이트를 설치할 수 없습니다.",
       "openPage": "릴리스 페이지 열기",
       "tryAgain": "다시 시도"
@@ -1002,7 +1002,7 @@
         "someApps": "브라우저와 대부분의 앱",
         "switched": "시스템 프록시 모드로 전환했습니다. 설정에서 변경할 수 있습니다.",
         "waitingTitle": "관리자 권한을 기다리는 중",
-        "waitingMsg": "Hiddify가 VPN 모드 허용을 기다리고 있습니다.",
+        "waitingMsg": "Kaser VPN가 VPN 모드 허용을 기다리고 있습니다.",
         "waitingWhere": "열린 창에서:",
         "waitingWindows": "“예”를 클릭하세요.",
         "waitingMac": "Mac 비밀번호를 입력하고 확인하세요.",
@@ -1019,22 +1019,22 @@
         "helpProsTitle": "장점",
         "helpConsTitle": "유의할 점",
         "helpVpn": {
-          "what": "Hiddify가 컴퓨터에 가상 네트워크를 추가하고, 브라우저, Telegram, 게임, 업데이트 등 모든 앱의 인터넷 트래픽이 자동으로 이를 통과합니다. 앱마다 따로 설정할 필요가 없습니다.",
+          "what": "Kaser VPN가 컴퓨터에 가상 네트워크를 추가하고, 브라우저, Telegram, 게임, 업데이트 등 모든 앱의 인터넷 트래픽이 자동으로 이를 통과합니다. 앱마다 따로 설정할 필요가 없습니다.",
           "pros": [
-            "모든 앱이 앱별 설정 없이 Hiddify를 거칩니다.",
+            "모든 앱이 앱별 설정 없이 Kaser VPN를 거칩니다.",
             "Telegram이나 게임처럼 프록시 설정을 무시하는 앱도 작동합니다.",
-            "이름 조회(DNS)도 Hiddify를 거치므로 그 방식으로 차단된 사이트도 열립니다."
+            "이름 조회(DNS)도 Kaser VPN를 거치므로 그 방식으로 차단된 사이트도 열립니다."
           ],
           "cons": [
-            "처음 한 번은 Hiddify의 백그라운드 서비스를 설치하기 위해 컴퓨터가 관리자 권한을 요청합니다. 이후에는 묻지 않고 연결됩니다.",
+            "처음 한 번은 Kaser VPN의 백그라운드 서비스를 설치하기 위해 컴퓨터가 관리자 권한을 요청합니다. 이후에는 묻지 않고 연결됩니다.",
             "사용하는 동안 다른 VPN 앱은 끄세요. 둘을 동시에 켜면 서로 방해합니다."
           ]
         },
         "helpSystemProxy": {
-          "what": "Hiddify가 컴퓨터의 프록시 설정을 변경합니다. 웹 브라우저처럼 이 설정을 따르는 앱은 트래픽을 Hiddify로 보내고, 나머지 앱은 Hiddify가 꺼진 것처럼 직접 연결합니다.",
+          "what": "Kaser VPN가 컴퓨터의 프록시 설정을 변경합니다. 웹 브라우저처럼 이 설정을 따르는 앱은 트래픽을 Kaser VPN로 보내고, 나머지 앱은 Kaser VPN가 꺼진 것처럼 직접 연결합니다.",
           "pros": [
             "관리자 권한이 필요 없습니다.",
-            "빠르게 켜고 끌 수 있으며, 연결을 해제하면 Hiddify가 설정을 원래대로 되돌립니다.",
+            "빠르게 켜고 끌 수 있으며, 연결을 해제하면 Kaser VPN가 설정을 원래대로 되돌립니다.",
             "컴퓨터의 다른 네트워크 도구와 함께 사용할 수 있습니다."
           ],
           "cons": [
@@ -1135,18 +1135,18 @@
       "scrubSecrets": "IP, 도메인, 키 제거 중",
       "encryptingLogs": "로그 암호화 중",
       "notEncrypted": "로그가 암호화되지 않았습니다",
-      "title": "지난번에 Hiddify가 충돌했습니다",
+      "title": "지난번에 Kaser VPN가 충돌했습니다",
       "msg": "고칠 수 있도록 보고서를 보내 주세요. 로그가 함께 전송됩니다.",
-      "sendHiddify": "Hiddify로 보내기",
+      "sendHiddify": "Kaser VPN로 보내기",
       "sendHiddifyMsg": "앱이 보고서를 직접 업로드합니다",
       "sent": "보고서를 보냈습니다. 감사합니다!",
       "sendFailed": "보고서를 보내지 못했습니다. 대신 이메일이나 Telegram을 이용해 보세요.",
-      "subject": "Hiddify 충돌 보고서",
+      "subject": "Kaser VPN 충돌 보고서",
       "problemTitle": "문제 신고",
       "problemMsg": "무엇이 잘못됐는지 알려 주세요. 로그가 함께 전송됩니다.",
       "description": "무슨 일이 있었나요? (선택)",
       "descriptionHint": "무엇을 했는지, 무엇을 기대했는지, 대신 무엇을 봤는지",
-      "problemSubject": "Hiddify 문제 보고서",
+      "problemSubject": "Kaser VPN 문제 보고서",
       "back": "뒤로",
       "chooseHow": "어떻게 보내시겠어요?",
       "steps": {
@@ -1166,8 +1166,8 @@
         "openGithubMsg": "GitHub에 로그인하세요. 설명, 플랫폼, 버전, 시스템 정보가 미리 입력되어 있습니다.",
         "openGithubButton": "GitHub 열기",
         "dropInIssue": "보고서를 첨부하고 Create를 누르세요",
-        "telegramPrivate": "비공개: Hiddify 지원팀만 보고서를 봅니다.",
-        "emailPrivate": "비공개: Hiddify 팀만 보고서를 읽습니다.",
+        "telegramPrivate": "비공개: Kaser VPN 지원팀만 보고서를 봅니다.",
+        "emailPrivate": "비공개: Kaser VPN 팀만 보고서를 읽습니다.",
         "attachInChat": "봇 채팅에 보고서를 첨부해서 보내세요",
         "attachHow": "파일을 끌어다 놓거나 클립 아이콘을 사용하세요",
         "dropInIssueHow": "파일을 Additional Context에 끌어다 놓거나 그 입력란 아래의 막대를 누르세요",
@@ -1181,7 +1181,7 @@
         "step1Msg": "그 후에는 저절로 꺼집니다",
         "step2": "다시 연결하고 문제를 재현하세요",
         "step2Msg": "문제가 생겼을 때와 똑같이 해 보세요",
-        "step2Connected": "로그 기록을 시작하려고 Hiddify가 스스로 다시 연결합니다. 이제 아까 문제가 생겼던 동작을 해 보세요.",
+        "step2Connected": "로그 기록을 시작하려고 Kaser VPN가 스스로 다시 연결합니다. 이제 아까 문제가 생겼던 동작을 해 보세요.",
         "step3": "여기로 돌아와 보고서를 보내세요",
         "step3Msg": "‘문제 신고’를 다시 열고 본 내용을 적어 주세요",
         "privacy": "기기에서 무엇이든 나가기 전에 IP, 도메인, 키가 제거됩니다. $minutes분 후 로그는 평소대로 돌아갑니다.",
@@ -1257,7 +1257,7 @@
         "앱의 프록시 설정을 엽니다",
         "SOCKS5 또는 HTTP를 선택합니다",
         "아래 값을 입력합니다 · 탭하면 복사됩니다",
-        "Hiddify를 연결된 상태로 둡니다"
+        "Kaser VPN를 연결된 상태로 둡니다"
       ],
       "hint": "프록시 모드 · 사용 방법",
       "setPassword": "비밀번호 설정",
@@ -1278,21 +1278,21 @@
     },
     "dbNewerThanApp": {
       "title": "저장된 데이터가 더 새로운 버전의 것입니다",
-      "msg": "프로필과 설정이 더 새로운 버전의 Hiddify로 저장되어 이 이전 버전에서는 읽을 수 없습니다. 최신 버전을 설치하여 유지하거나, 삭제하고 이 버전을 사용하세요.",
+      "msg": "프로필과 설정이 더 새로운 버전의 Kaser VPN로 저장되어 이 이전 버전에서는 읽을 수 없습니다. 최신 버전을 설치하여 유지하거나, 삭제하고 이 버전을 사용하세요.",
       "deleteData": "데이터 지우기",
       "deleteConfirm": "저장된 데이터를 지웁니다. 구독과 로컬 프로필은 가능한 경우 다시 추가되지만, 새 버전에서 저장한 다른 내용은 사라집니다.",
       "downloadLatest": "최신 버전 다운로드"
     },
     "dbBroken": {
       "title": "저장된 데이터를 열 수 없습니다",
-      "msg": "Hiddify가 저장된 프로필을 열지 못했습니다. 저장된 데이터를 지우고 다시 시작하세요. 구독과 로컬 프로필은 가능한 경우 다시 추가되고, 설정은 유지됩니다.",
+      "msg": "Kaser VPN가 저장된 프로필을 열지 못했습니다. 저장된 데이터를 지우고 다시 시작하세요. 구독과 로컬 프로필은 가능한 경우 다시 추가되고, 설정은 유지됩니다.",
       "wipeData": "데이터 지우기",
-      "wipeConfirm": "저장된 데이터를 지우고 Hiddify를 다시 시작합니다. 아직 읽을 수 있는 프로필은 다시 추가되지만, 나머지는 복구할 수 없습니다.",
+      "wipeConfirm": "저장된 데이터를 지우고 Kaser VPN를 다시 시작합니다. 아직 읽을 수 있는 프로필은 다시 추가되지만, 나머지는 복구할 수 없습니다.",
       "copyError": "오류 복사"
     },
     "telegramChannel": {
-      "title": "Telegram에서 Hiddify에 참여하세요",
-      "msg": "소식, 새 릴리스, 연결을 유지하는 팁을 받으려면 Hiddify 공식 채널을 팔로우하세요.",
+      "title": "Telegram에서 Kaser VPN에 참여하세요",
+      "msg": "소식, 새 릴리스, 연결을 유지하는 팁을 받으려면 Kaser VPN 공식 채널을 팔로우하세요.",
       "join": "채널 참여"
     }
   },

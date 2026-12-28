@@ -1,6 +1,6 @@
 {
   "common": {
-    "appTitle": "Hiddify",
+    "appTitle": "Kaser VPN",
     "start": "Başla",
     "version": "Wersiýa",
     "ok": "OK",
@@ -98,7 +98,7 @@
   "intro": {
     "banner": "Çäksiz internet üçin zerur bolan hemme zat",
     "termsAndPolicyCaution(rich)": "Dowam etmek bilen siz ${tap(@:pages.about.termsAndConditions)} razy bolýarsyňyz",
-    "info(rich)": "Hiddify tarapyndan ❤️ bilen döredildi. ${tap_source(Açyk çeşme)} we ${tap_license(Ygtyýarnama)}"
+    "info(rich)": "Kaser VPN tarapyndan ❤️ bilen döredildi. ${tap_source(Açyk çeşme)} we ${tap_license(Ygtyýarnama)}"
   },
   "pages": {
     "home": {
@@ -218,7 +218,7 @@
         "share": "Paýlaş",
         "edit": "Üýtget",
         "shareTitle": "Proksini paýlaş",
-        "configHint": "Diňe şu proksi we onuň arkaly baglanylýan proksiler. Hiddify muny islendik konfigurasiýa ýaly import edýär.",
+        "configHint": "Diňe şu proksi we onuň arkaly baglanylýan proksiler. Kaser VPN muny islendik konfigurasiýa ýaly import edýär.",
         "editTitle": "Täze profil hökmünde üýtget",
         "editMsg": "“${name}” üýtgedip boljak täze profile göçürilýär. Asyl nusga üýtgewsiz galýar, sebäbi abunalyk her täzelenende proksilerini çalyşýar.",
         "editConfirm": "Göçür we üýtget",
@@ -238,7 +238,7 @@
         "received": "Telefonyňyzdan alyndy",
         "from": "$address salgysyndan",
         "page": {
-          "title": "Telewizoryňyzdaky Hiddify-a iberiň",
+          "title": "Telewizoryňyzdaky Kaser VPN-a iberiň",
           "intro": "Abunalygy pultdan ýazman, dört ýönekeý ädimde telewizoryňyza goşuň.",
           "steps": {
             "network": {
@@ -277,7 +277,7 @@
       "updateSubscriptions": "Abunalyklary täzele",
       "share": {
         "title": "Profili paýlaş",
-        "scanHint": "Bu profili goşmak üçin ony başga enjamda Hiddify bilen skanerläň",
+        "scanHint": "Bu profili goşmak üçin ony başga enjamda Kaser VPN bilen skanerläň",
         "link": "Abunalyk baglanyşygy",
         "config": "Konfigurasiýa",
         "configHint": "Bu profiliň işleýän doly JSON-y, sazlamalaryňyz bilen bilelikde",
@@ -288,9 +288,9 @@
         "tooLargeToCopy": "Bufere sygmaýar: ony faýl hökmünde paýlaşyň ýa-da saklaň",
         "toTv": {
           "button": "Telewizora ibermek",
-          "scanHint": "Telewizorda Hiddify-ny açyň we profil goşmak üçin + düwmesine basyň, soňra görkezilen kody skanerläň. Iki enjam hem bir Wi-Fi ulgamynda bolmaly.",
+          "scanHint": "Telewizorda Kaser VPN-ny açyň we profil goşmak üçin + düwmesine basyň, soňra görkezilen kody skanerläň. Iki enjam hem bir Wi-Fi ulgamynda bolmaly.",
           "sent": "Iberildi. Goşmak üçin telewizorda Import etmek düwmesine basyň.",
-          "notTvCode": "Bu Hiddify telewizor kody däl. Ony görkezmek üçin telewizorda profil goşmak üçin + düwmesine basyň.",
+          "notTvCode": "Bu Kaser VPN telewizor kody däl. Ony görkezmek üçin telewizorda profil goşmak üçin + düwmesine basyň.",
           "expired": "Telewizor bu kod bilen indi baglanyşyk kabul etmeýär. Telewizorda profil goşmak ekranyny gaýtadan açyň we täze kody skanerläň.",
           "busy": "Telewizorda garaşýan baglanyşyk gaty köp. Telewizorda olary import ediň ýa-da taşlaň, soňra gaýtadan synanyşyň.",
           "unreachable": "Telewizora ýetip bolmady. Telefonyň we telewizoryň bir Wi-Fi ulgamynda bolandygyna göz ýetiriň."
@@ -955,7 +955,7 @@
       "updateNow": "Indi täzele",
       "downloading": "Ýüklenýär…",
       "installing": "Gurnaýjy başlanýar…",
-      "allowInstall": "Açylan sazlamalarda Hiddify-a programma gurmaga rugsat beriň, soňra gaýtadan synanyşyň.",
+      "allowInstall": "Açylan sazlamalarda Kaser VPN-a programma gurmaga rugsat beriň, soňra gaýtadan synanyşyň.",
       "failed": "Täzelenmäni gurup bolmady.",
       "openPage": "Çykaryş sahypasyny aç",
       "tryAgain": "Gaýtadan synanyş"
@@ -1002,7 +1002,7 @@
         "someApps": "Brauzerler we köp programmalar",
         "switched": "Ulgam proksisi rejimine geçildi. Muny Sazlamalarda üýtgedip bilersiňiz.",
         "waitingTitle": "Administrator rugsadyna garaşylýar",
-        "waitingMsg": "Hiddify VPN rejimine rugsat bermegiňize garaşýar.",
+        "waitingMsg": "Kaser VPN VPN rejimine rugsat bermegiňize garaşýar.",
         "waitingWhere": "Açylan penjirede:",
         "waitingWindows": "“Hawa” düwmesine basyň.",
         "waitingMac": "Mac parolyňyzy giriziň we tassyklaň.",
@@ -1019,22 +1019,22 @@
         "helpProsTitle": "Artykmaçlyklary",
         "helpConsTitle": "Ýatda saklaň",
         "helpVpn": {
-          "what": "Hiddify kompýuteriňize wirtual ulgam goşýar, we her programmanyň internet trafigi özbaşdak şondan geçýär: brauzerler, Telegram, oýunlar, täzelenmeler we galanlary. Hiç bir programmada hiç zat sazlamaly däl.",
+          "what": "Kaser VPN kompýuteriňize wirtual ulgam goşýar, we her programmanyň internet trafigi özbaşdak şondan geçýär: brauzerler, Telegram, oýunlar, täzelenmeler we galanlary. Hiç bir programmada hiç zat sazlamaly däl.",
           "pros": [
-            "Her programma Hiddify arkaly geçýär, her programmada sazlama gerek däl.",
+            "Her programma Kaser VPN arkaly geçýär, her programmada sazlama gerek däl.",
             "Proksi sazlamalaryny äsgermeýän programmalar, mysal üçin Telegram we oýunlar hem işleýär.",
-            "At gözlegleri (DNS) hem Hiddify arkaly geçýär, şonuň üçin şeýle usul bilen petiklenen saýtlar hem açylýar."
+            "At gözlegleri (DNS) hem Kaser VPN arkaly geçýär, şonuň üçin şeýle usul bilen petiklenen saýtlar hem açylýar."
           ],
           "cons": [
-            "Ilkinji gezek kompýuteriňiz Hiddify-yň fon hyzmatyny gurmak üçin administrator rugsadyny soraýar. Ondan soň soramazdan baglanýar.",
+            "Ilkinji gezek kompýuteriňiz Kaser VPN-yň fon hyzmatyny gurmak üçin administrator rugsadyny soraýar. Ondan soň soramazdan baglanýar.",
             "Ulananyňyzda beýleki VPN programmalaryny öçüriň: ikisi bilelikde biri-birine päsgel berýär."
           ]
         },
         "helpSystemProxy": {
-          "what": "Hiddify kompýuteriňiziň proksi sazlamasyny üýtgedýär. Şol sazlamany yzarlaýan programmalar, mysal üçin web brauzerler, trafigini Hiddify arkaly iberýär; galanlary Hiddify öçük ýaly göni birigýär.",
+          "what": "Kaser VPN kompýuteriňiziň proksi sazlamasyny üýtgedýär. Şol sazlamany yzarlaýan programmalar, mysal üçin web brauzerler, trafigini Kaser VPN arkaly iberýär; galanlary Kaser VPN öçük ýaly göni birigýär.",
           "pros": [
             "Administrator rugsady gerek däl.",
-            "Açmak we öçürmek çalt, we baglanyşygy keseniňizde Hiddify sazlamany öňki ýagdaýyna gaýtarýar.",
+            "Açmak we öçürmek çalt, we baglanyşygy keseniňizde Kaser VPN sazlamany öňki ýagdaýyna gaýtarýar.",
             "Kompýuteriňizdäki beýleki ulgam gurallary bilen bilelikde işleýär."
           ],
           "cons": [
@@ -1135,18 +1135,18 @@
       "scrubSecrets": "IP, domenler we açarlar aýrylýar",
       "encryptingLogs": "Loglar şifrlenýär",
       "notEncrypted": "Loglar şifrlenmedik",
-      "title": "Hiddify soňky gezek çöküpdi",
+      "title": "Kaser VPN soňky gezek çöküpdi",
       "msg": "Düzetmegimiz üçin hasabat iberiň. Loglar hem goşulýar.",
-      "sendHiddify": "Hiddify-a iber",
+      "sendHiddify": "Kaser VPN-a iber",
       "sendHiddifyMsg": "Programma hasabaty özi ýükleýär",
       "sent": "Hasabat iberildi. Sag boluň!",
       "sendFailed": "Hasabaty ibermek başartmady. Onuň ýerine e-poçta ýa-da Telegram synap görüň.",
-      "subject": "Hiddify döwülme hasabaty",
+      "subject": "Kaser VPN döwülme hasabaty",
       "problemTitle": "Meseläni habar ber",
       "problemMsg": "Näme ýalňyş gidenini aýdyň. Loglar hem goşulýar.",
       "description": "Näme boldy? (hökman däl)",
       "descriptionHint": "Näme etdiňiz, näme garaşdyňyz, onuň ýerine näme gördüňiz",
-      "problemSubject": "Hiddify mesele hasabaty",
+      "problemSubject": "Kaser VPN mesele hasabaty",
       "back": "Yza",
       "chooseHow": "Nädip ibermek isleýärsiňiz?",
       "steps": {
@@ -1166,8 +1166,8 @@
         "openGithubMsg": "GitHub-a giriň. Düşündirişiňiz, platforma, wersiýa we ulgam maglumatlary doldurylan.",
         "openGithubButton": "GitHub-y aç",
         "dropInIssue": "Hasabaty goşup, Create düwmesine basyň",
-        "telegramPrivate": "Hususy: hasabaty diňe Hiddify goldaw topary görýär.",
-        "emailPrivate": "Hususy: hasabaty diňe Hiddify topary okaýar.",
+        "telegramPrivate": "Hususy: hasabaty diňe Kaser VPN goldaw topary görýär.",
+        "emailPrivate": "Hususy: hasabaty diňe Kaser VPN topary okaýar.",
         "attachInChat": "Hasabaty bot bilen çatda goşup iberiň",
         "attachHow": "Faýly içine süýräň ýa-da ilgeç nyşanyny ulanyň",
         "dropInIssueHow": "Faýly Additional Context meýdanyna süýräň ýa-da şol meýdanyň aşagyndaky zolaga basyň",
@@ -1181,7 +1181,7 @@
         "step1Msg": "Soňra özi öçýär",
         "step2": "Täzeden baglanyň we meseläni gaýtalaň",
         "step2Msg": "Ýalňyşlyk bolanda näme eden bolsaňyz, şony ediň",
-        "step2Connected": "Ýazgyny başlamak üçin Hiddify özi täzeden baglanýar. Indi öň ýalňyş giden hereketi gaýtalaň.",
+        "step2Connected": "Ýazgyny başlamak üçin Kaser VPN özi täzeden baglanýar. Indi öň ýalňyş giden hereketi gaýtalaň.",
         "step3": "Şu ýere gaýdyp geliň we hasabaty iberiň",
         "step3Msg": "“Mesele barada habar ber” bölümini ýene açyň we näme görendigiňizi ýazyň",
         "privacy": "Enjamyňyzdan bir zat çykmazdan öň IP, domenler we açarlar aýrylýar. $minutes minutdan soň loglar adaty ýagdaýa gaýdýar.",
@@ -1257,7 +1257,7 @@
         "Programmanyň proksi sazlamalaryny açyň",
         "SOCKS5 ýa-da HTTP saýlaň",
         "Aşakdaky bahalary giriziň · göçürmek üçin basyň",
-        "Hiddify-ny baglanyşykda saklaň"
+        "Kaser VPN-ny baglanyşykda saklaň"
       ],
       "hint": "Proksi rejimi · nädip ulanmaly",
       "setPassword": "Parol belle",
@@ -1278,21 +1278,21 @@
     },
     "dbNewerThanApp": {
       "title": "Saklanan maglumatlar has täze wersiýadan",
-      "msg": "Profilleriňiz we sazlamalaryňyz Hiddify-yň has täze wersiýasy tarapyndan saklanypdyr, bu köne wersiýa olary okap bilmeýär. Olary saklamak üçin iň soňky wersiýany guruň ýa-da bu wersiýany ulanmak üçin olary pozuň.",
+      "msg": "Profilleriňiz we sazlamalaryňyz Kaser VPN-yň has täze wersiýasy tarapyndan saklanypdyr, bu köne wersiýa olary okap bilmeýär. Olary saklamak üçin iň soňky wersiýany guruň ýa-da bu wersiýany ulanmak üçin olary pozuň.",
       "deleteData": "Maglumatlary arassala",
       "deleteConfirm": "Saklanan maglumatlar arassalanýar. Abunalyklaryňyz we ýerli profilleriňiz mümkin bolan ýerinde yzyna goşulýar; has täze wersiýa tarapyndan saklanan galan zatlaryň hemmesi ýitýär.",
       "downloadLatest": "Iň soňky wersiýany ýükle"
     },
     "dbBroken": {
       "title": "Saklanan maglumatlary açyp bolmaýar",
-      "msg": "Hiddify saklanan profillerini açyp bilmedi. Täzeden başlamak üçin saklanan maglumatlary arassalaň: abunalyklaryňyz we ýerli profilleriňiz mümkin bolan ýerinde yzyna goşulýar, sazlamalaryňyz saklanýar.",
+      "msg": "Kaser VPN saklanan profillerini açyp bilmedi. Täzeden başlamak üçin saklanan maglumatlary arassalaň: abunalyklaryňyz we ýerli profilleriňiz mümkin bolan ýerinde yzyna goşulýar, sazlamalaryňyz saklanýar.",
       "wipeData": "Maglumatlary arassala",
-      "wipeConfirm": "Saklanan maglumatlar arassalanýar we Hiddify täzeden başlaýar. Henizem okalyp bilinýän profiller yzyna goşulýar; galanlaryny dikeldip bolmaýar.",
+      "wipeConfirm": "Saklanan maglumatlar arassalanýar we Kaser VPN täzeden başlaýar. Henizem okalyp bilinýän profiller yzyna goşulýar; galanlaryny dikeldip bolmaýar.",
       "copyError": "Säwligi göçür"
     },
     "telegramChannel": {
-      "title": "Telegram-da Hiddify bilen birleşiň",
-      "msg": "Habarlar, täze çykarylyşlar we baglanyşykda galmak üçin maslahatlar üçin Hiddify-yň resmi kanalyna ýazylyň.",
+      "title": "Telegram-da Kaser VPN bilen birleşiň",
+      "msg": "Habarlar, täze çykarylyşlar we baglanyşykda galmak üçin maslahatlar üçin Kaser VPN-yň resmi kanalyna ýazylyň.",
       "join": "Kanala goşul"
     }
   },

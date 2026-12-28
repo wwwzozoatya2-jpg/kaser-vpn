@@ -1,6 +1,6 @@
 {
   "common": {
-    "appTitle": "Hiddify",
+    "appTitle": "Kaser VPN",
     "start": "Commencer",
     "version": "Version",
     "ok": "OK",
@@ -98,7 +98,7 @@
   "intro": {
     "banner": "Tout ce dont vous avez besoin pour un internet sans restrictions",
     "termsAndPolicyCaution(rich)": "En continuant, vous acceptez les ${tap(@:pages.about.termsAndConditions)}",
-    "info(rich)": "Fait avec ❤️ par Hiddify. ${tap_source(Open source)} et ${tap_license(Licence)}"
+    "info(rich)": "Fait avec ❤️ par Kaser VPN. ${tap_source(Open source)} et ${tap_license(Licence)}"
   },
   "pages": {
     "home": {
@@ -218,7 +218,7 @@
         "share": "Partager",
         "edit": "Modifier",
         "shareTitle": "Partager le proxy",
-        "configHint": "Ce proxy seul, et chaque proxy par lequel il passe. Hiddify l'importe comme n'importe quelle configuration.",
+        "configHint": "Ce proxy seul, et chaque proxy par lequel il passe. Kaser VPN l'importe comme n'importe quelle configuration.",
         "editTitle": "Modifier comme nouveau profil",
         "editMsg": "« ${name} » est copié dans un nouveau profil que vous pouvez modifier. L'original reste inchangé, car un abonnement remplace ses proxys à chaque mise à jour.",
         "editConfirm": "Copier et modifier",
@@ -238,7 +238,7 @@
         "received": "Reçu depuis votre téléphone",
         "from": "Depuis $address",
         "page": {
-          "title": "Envoyer à Hiddify sur votre téléviseur",
+          "title": "Envoyer à Kaser VPN sur votre téléviseur",
           "intro": "Ajoutez un abonnement au téléviseur en quatre étapes, sans le saisir à la télécommande.",
           "steps": {
             "network": {
@@ -277,7 +277,7 @@
       "updateSubscriptions": "Mettre à jour les abonnements",
       "share": {
         "title": "Partager le profil",
-        "scanHint": "Scannez-le avec Hiddify sur un autre appareil pour ajouter ce profil",
+        "scanHint": "Scannez-le avec Kaser VPN sur un autre appareil pour ajouter ce profil",
         "link": "Lien d'abonnement",
         "config": "Configuration",
         "configHint": "Le JSON complet avec lequel ce profil fonctionne, vos réglages inclus",
@@ -288,9 +288,9 @@
         "tooLargeToCopy": "Trop volumineux pour le presse-papiers : partagez-le ou enregistrez-le dans un fichier",
         "toTv": {
           "button": "Envoyer au téléviseur",
-          "scanHint": "Sur le téléviseur, ouvrez Hiddify et touchez + pour ajouter un profil, puis scannez le code affiché. Les deux appareils doivent être sur le même Wi-Fi.",
+          "scanHint": "Sur le téléviseur, ouvrez Kaser VPN et touchez + pour ajouter un profil, puis scannez le code affiché. Les deux appareils doivent être sur le même Wi-Fi.",
           "sent": "Envoyé. Appuyez sur Importer sur le téléviseur pour l'ajouter.",
-          "notTvCode": "Ce n'est pas un code Hiddify pour téléviseur. Sur le téléviseur, touchez + pour ajouter un profil et l'afficher.",
+          "notTvCode": "Ce n'est pas un code Kaser VPN pour téléviseur. Sur le téléviseur, touchez + pour ajouter un profil et l'afficher.",
           "expired": "Le téléviseur n'accepte plus de liens avec ce code. Rouvrez l'écran d'ajout de profil sur le téléviseur et scannez le nouveau code.",
           "busy": "Le téléviseur a trop de liens en attente. Importez-les ou ignorez-les sur le téléviseur, puis réessayez.",
           "unreachable": "Impossible de joindre le téléviseur. Vérifiez que le téléphone et le téléviseur sont sur le même réseau Wi-Fi."
@@ -955,7 +955,7 @@
       "updateNow": "Mettre à jour",
       "downloading": "Téléchargement…",
       "installing": "Lancement de l'installateur…",
-      "allowInstall": "Autorisez Hiddify à installer des applications dans les réglages ouverts, puis réessayez.",
+      "allowInstall": "Autorisez Kaser VPN à installer des applications dans les réglages ouverts, puis réessayez.",
       "failed": "La mise à jour n'a pas pu être installée.",
       "openPage": "Ouvrir la page de la version",
       "tryAgain": "Réessayer"
@@ -1002,7 +1002,7 @@
         "someApps": "Navigateurs et la plupart des apps",
         "switched": "Passage en mode proxy système. Vous pouvez le changer dans les Paramètres.",
         "waitingTitle": "En attente de l’autorisation administrateur",
-        "waitingMsg": "Hiddify attend que vous autorisiez le mode VPN.",
+        "waitingMsg": "Kaser VPN attend que vous autorisiez le mode VPN.",
         "waitingWhere": "Dans la fenêtre qui s'est ouverte :",
         "waitingWindows": "Cliquez sur « Oui ».",
         "waitingMac": "Saisissez le mot de passe de votre Mac et confirmez.",
@@ -1019,22 +1019,22 @@
         "helpProsTitle": "Points forts",
         "helpConsTitle": "À savoir",
         "helpVpn": {
-          "what": "Hiddify ajoute un réseau virtuel à votre ordinateur, et le trafic internet de chaque app y passe tout seul : navigateurs, Telegram, jeux, mises à jour et le reste. Rien à régler dans chaque app.",
+          "what": "Kaser VPN ajoute un réseau virtuel à votre ordinateur, et le trafic internet de chaque app y passe tout seul : navigateurs, Telegram, jeux, mises à jour et le reste. Rien à régler dans chaque app.",
           "pros": [
-            "Chaque app passe par Hiddify, sans réglage dans chaque app.",
+            "Chaque app passe par Kaser VPN, sans réglage dans chaque app.",
             "Les apps qui ignorent les réglages de proxy, comme Telegram et les jeux, fonctionnent aussi.",
-            "Les résolutions de noms (DNS) passent aussi par Hiddify, donc les sites bloqués de cette façon s'ouvrent aussi."
+            "Les résolutions de noms (DNS) passent aussi par Kaser VPN, donc les sites bloqués de cette façon s'ouvrent aussi."
           ],
           "cons": [
-            "La première fois, votre ordinateur demande l'autorisation administrateur pour installer le service d'arrière-plan de Hiddify. Ensuite, la connexion se fait sans demande.",
+            "La première fois, votre ordinateur demande l'autorisation administrateur pour installer le service d'arrière-plan de Kaser VPN. Ensuite, la connexion se fait sans demande.",
             "Désactivez les autres apps VPN pendant l'utilisation : deux à la fois se gênent."
           ]
         },
         "helpSystemProxy": {
-          "what": "Hiddify modifie le réglage de proxy de votre ordinateur. Les apps qui suivent ce réglage, comme les navigateurs web, envoient leur trafic par Hiddify ; les autres se connectent directement, comme si Hiddify était désactivé.",
+          "what": "Kaser VPN modifie le réglage de proxy de votre ordinateur. Les apps qui suivent ce réglage, comme les navigateurs web, envoient leur trafic par Kaser VPN ; les autres se connectent directement, comme si Kaser VPN était désactivé.",
           "pros": [
             "Aucune autorisation administrateur nécessaire.",
-            "Rapide à activer et à désactiver, et Hiddify rétablit le réglage à la déconnexion.",
+            "Rapide à activer et à désactiver, et Kaser VPN rétablit le réglage à la déconnexion.",
             "Fonctionne à côté d'autres outils réseau de votre ordinateur."
           ],
           "cons": [
@@ -1135,18 +1135,18 @@
       "scrubSecrets": "Retrait des IP, domaines et clés",
       "encryptingLogs": "Chiffrement des journaux",
       "notEncrypted": "Les journaux ne sont pas chiffrés",
-      "title": "Hiddify a planté la dernière fois",
+      "title": "Kaser VPN a planté la dernière fois",
       "msg": "Envoyez un rapport pour qu'on corrige ça. Les journaux sont joints.",
-      "sendHiddify": "Envoyer à Hiddify",
+      "sendHiddify": "Envoyer à Kaser VPN",
       "sendHiddifyMsg": "L'app envoie elle-même le rapport",
       "sent": "Rapport envoyé. Merci !",
       "sendFailed": "Impossible d'envoyer le rapport. Essayez plutôt l'e-mail ou Telegram.",
-      "subject": "Rapport de plantage Hiddify",
+      "subject": "Rapport de plantage Kaser VPN",
       "problemTitle": "Signaler un problème",
       "problemMsg": "Dites-nous ce qui n'a pas marché. Les journaux sont joints.",
       "description": "Que s'est-il passé ? (facultatif)",
       "descriptionHint": "Ce que vous avez fait, ce que vous attendiez, ce que vous avez vu à la place",
-      "problemSubject": "Rapport de problème Hiddify",
+      "problemSubject": "Rapport de problème Kaser VPN",
       "back": "Retour",
       "chooseHow": "Comment voulez-vous l'envoyer ?",
       "steps": {
@@ -1166,8 +1166,8 @@
         "openGithubMsg": "Connectez-vous à GitHub. Votre description, la plateforme, la version et le système sont déjà remplis.",
         "openGithubButton": "Ouvrir GitHub",
         "dropInIssue": "Joignez le rapport et appuyez sur Create",
-        "telegramPrivate": "Privé : seule l'équipe d'assistance de Hiddify voit le rapport.",
-        "emailPrivate": "Privé : seule l'équipe Hiddify lit le rapport.",
+        "telegramPrivate": "Privé : seule l'équipe d'assistance de Kaser VPN voit le rapport.",
+        "emailPrivate": "Privé : seule l'équipe Kaser VPN lit le rapport.",
         "attachInChat": "Joignez le rapport dans la discussion avec le bot et envoyez-le",
         "attachHow": "Glissez le fichier ici ou utilisez le trombone",
         "dropInIssueHow": "Glissez le fichier dans Additional Context ou appuyez sur la barre sous ce champ",
@@ -1181,7 +1181,7 @@
         "step1Msg": "Ils se désactivent tout seuls ensuite",
         "step2": "Connectez-vous à nouveau et reproduisez le problème",
         "step2Msg": "Faites exactement ce que vous faisiez quand ça a mal tourné",
-        "step2Connected": "Hiddify se reconnecte tout seul pour enregistrer. Refaites maintenant ce qui n’a pas marché.",
+        "step2Connected": "Kaser VPN se reconnecte tout seul pour enregistrer. Refaites maintenant ce qui n’a pas marché.",
         "step3": "Revenez ici et envoyez votre rapport",
         "step3Msg": "Ouvrez à nouveau « Signaler un problème » et décrivez ce que vous avez vu",
         "privacy": "Les IP, domaines et clés sont retirés avant que quoi que ce soit ne quitte votre appareil. Les journaux redeviennent normaux après $minutes minutes.",
@@ -1257,7 +1257,7 @@
         "Ouvrez les réglages proxy de l'app",
         "Choisissez SOCKS5 ou HTTP",
         "Saisissez les valeurs ci-dessous · touchez pour copier",
-        "Gardez Hiddify connecté"
+        "Gardez Kaser VPN connecté"
       ],
       "hint": "Mode proxy · mode d'emploi",
       "setPassword": "Définir un mot de passe",
@@ -1278,21 +1278,21 @@
     },
     "dbNewerThanApp": {
       "title": "Les données enregistrées viennent d'une version plus récente",
-      "msg": "Vos profils et réglages ont été enregistrés par une version plus récente de Hiddify, et cette version plus ancienne ne peut pas les lire. Installez la dernière version pour les garder, ou effacez-les pour utiliser cette version.",
+      "msg": "Vos profils et réglages ont été enregistrés par une version plus récente de Kaser VPN, et cette version plus ancienne ne peut pas les lire. Installez la dernière version pour les garder, ou effacez-les pour utiliser cette version.",
       "deleteData": "Effacer les données",
       "deleteConfirm": "Les données enregistrées sont effacées. Vos abonnements et profils locaux sont rajoutés quand c'est possible ; tout le reste enregistré par la version plus récente est perdu.",
       "downloadLatest": "Télécharger la dernière version"
     },
     "dbBroken": {
       "title": "Impossible d'ouvrir les données enregistrées",
-      "msg": "Hiddify n'a pas pu ouvrir ses profils enregistrés. Effacez les données enregistrées pour repartir de zéro : vos abonnements et profils locaux sont rajoutés quand c'est possible, et vos réglages sont conservés.",
+      "msg": "Kaser VPN n'a pas pu ouvrir ses profils enregistrés. Effacez les données enregistrées pour repartir de zéro : vos abonnements et profils locaux sont rajoutés quand c'est possible, et vos réglages sont conservés.",
       "wipeData": "Effacer les données",
-      "wipeConfirm": "Les données enregistrées sont effacées et Hiddify redémarre. Les profils encore lisibles sont rajoutés ; le reste ne peut pas être récupéré.",
+      "wipeConfirm": "Les données enregistrées sont effacées et Kaser VPN redémarre. Les profils encore lisibles sont rajoutés ; le reste ne peut pas être récupéré.",
       "copyError": "Copier l'erreur"
     },
     "telegramChannel": {
-      "title": "Rejoignez Hiddify sur Telegram",
-      "msg": "Suivez la chaîne officielle de Hiddify pour les actualités, les nouvelles versions et les astuces pour rester connecté.",
+      "title": "Rejoignez Kaser VPN sur Telegram",
+      "msg": "Suivez la chaîne officielle de Kaser VPN pour les actualités, les nouvelles versions et les astuces pour rester connecté.",
       "join": "Rejoindre la chaîne"
     }
   },

@@ -6,6 +6,7 @@ import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/theme/theme_extensions.dart';
 import 'package:hiddify/features/chain/model/chain_enum.dart';
 import 'package:hiddify/features/chain/overview/chain_mode_icon.dart';
+import 'package:hiddify/features/kaser/kaser_strings.dart';
 import 'package:hiddify/features/proxy/active/active_proxy_notifier.dart';
 import 'package:hiddify/features/proxy/model/connection_health.dart';
 import 'package:hiddify/features/proxy/model/proxy_entity.dart';
@@ -30,8 +31,11 @@ IconData chainIcon(ChainType type) => switch (type) {
   ChainType.unblocker => Icons.meeting_room_rounded,
 };
 
-/// What a working step shows: the server's name and its ping.
-String _serverDetail(OutboundInfo server) => '${server.name}  ·  ${server.urlTestDelay} ms';
+/// What a working step shows: the server's clean display name and its ping.
+String _serverDetail(OutboundInfo server) {
+  final name = cleanOutboundName(server);
+  return name.isEmpty ? '${server.urlTestDelay} ms' : '$name  ·  ${server.urlTestDelay} ms';
+}
 
 /// The path the traffic takes, step by step, each with its state and what fixes it.
 class ConnectionHealthSheet extends ConsumerWidget {
@@ -159,7 +163,10 @@ class ConnectionHealthSheet extends ConsumerWidget {
             HealthState.ok when group == balanceGroupTag => ref.watch(ConfigOptions.balancerStrategy).present(t),
             HealthState.ok => _serverDetail(health.server!),
             HealthState.failed when group != null => h.notResponding,
-            HealthState.failed => '${health.server?.name ?? ''}  ·  ${h.notResponding}',
+            HealthState.failed => () {
+              final pickName = cleanOutboundName(health.server);
+              return pickName.isEmpty ? h.notResponding : '$pickName  ·  ${h.notResponding}';
+            }(),
             _ => h.testing,
           },
           actions: [
@@ -167,7 +174,17 @@ class ConnectionHealthSheet extends ConsumerWidget {
               FilledButton.tonalIcon(
                 onPressed: () => active.switchToLowest(health.mainGroup!),
                 icon: const Icon(Icons.bolt_rounded, size: 18),
-                label: Text(h.useFastest),
+                label: Text(
+                  () {
+                    final fastestName = cleanOutboundName(health.fastest);
+                    final fastestDelay = health.fastest?.urlTestDelay ?? 0;
+                    return fastestName.isNotEmpty
+                        ? KaserStrings.of(context).switchToFastestNamed(fastestName, fastestDelay)
+                        : h.useFastest;
+                  }(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
           ],
         ),

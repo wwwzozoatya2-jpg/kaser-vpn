@@ -5,6 +5,7 @@ import 'package:hiddify/core/localization/translations.dart';
 import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/features/connection/model/connection_status.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
+import 'package:hiddify/features/kaser/kaser_lan_proxy.dart';
 import 'package:hiddify/features/proxy/active/active_proxy_notifier.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
 import 'package:hiddify/features/system_tray/desktop_status_badge.dart';
@@ -69,7 +70,7 @@ class SystemTrayNotifier extends _$SystemTrayNotifier with TrayListener, AppLogg
     final serviceMode = ref.watch(ConfigOptions.serviceMode);
     // the tray menu carries the same LAN sharing switch as Settings, so it has to redraw when
     // it is flipped from either place
-    final lanSharing = ref.watch(ConfigOptions.allowConnectionFromLan);
+    final lanSharing = ref.watch(kaserLanProxyProvider.select((s) => s.running));
 
     final icon = (
       _trayIconPath(connection, badge: badge),
@@ -223,9 +224,9 @@ class SystemTrayNotifier extends _$SystemTrayNotifier with TrayListener, AppLogg
     } else if (key == 'quit') {
       await ref.read(windowNotifierProvider.notifier).exit();
     } else if (key == 'lanSharing') {
-      final sharing = ref.read(ConfigOptions.allowConnectionFromLan);
+      final sharing = ref.read(kaserLanProxyProvider).running;
       loggy.debug("sharing on the local network: [${!sharing}]");
-      await ref.read(ConfigOptions.allowConnectionFromLan.notifier).update(!sharing);
+      await ref.read(kaserLanProxyProvider.notifier).toggle(!sharing);
     } else {
       final newMode = ServiceMode.values.asNameMap()[key];
       if (newMode == null) {

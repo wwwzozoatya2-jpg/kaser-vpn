@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:gap/gap.dart';
 import 'package:hiddify/core/model/constants.dart';
+import 'package:hiddify/core/notification/in_app_notification_controller.dart';
 import 'package:hiddify/core/theme/app_theme.dart';
 import 'package:hiddify/core/preferences/preferences_provider.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
@@ -570,6 +571,40 @@ List<KaserNetworkItem> kaserSortedByDelay(
   });
 }
 
+String _cleanTag(String tag) => tag.replaceFirst(RegExp(r'§[^]*'), '').trim();
+
+/// Matches a saved/picked server tag against a live core outbound group.
+/// Uses exact tag first, then falls back to sanitized tag / tagDisplay (without `§...` suffixes)
+/// so minor core suffix differences never drop the user's pick silently.
+dynamic _matchLiveItem(dynamic group, String? wanted) {
+  if (group == null || wanted == null || wanted.isEmpty) return null;
+  final list = group.items as List;
+  for (final e in list) {
+    if (e.tag == wanted) return e;
+  }
+  final cleanWanted = _cleanTag(wanted);
+  if (cleanWanted.isEmpty) return null;
+  for (final e in list) {
+    if (_cleanTag(e.tag as String) == cleanWanted) return e;
+    final td = _cleanTag('${e.tagDisplay ?? ''}');
+    if (td.isNotEmpty && td == cleanWanted) return e;
+  }
+  return null;
+}
+
+KaserNetworkItem? _findNetworkItem(List<KaserNetworkItem> items, String? tag) {
+  if (tag == null || tag.isEmpty) return null;
+  for (final item in items) {
+    if (item.tag == tag) return item;
+  }
+  final clean = _cleanTag(tag);
+  if (clean.isEmpty) return null;
+  for (final item in items) {
+    if (_cleanTag(item.tag) == clean || _cleanTag(item.display) == clean) return item;
+  }
+  return null;
+}
+
 /// The fastest config the probe got through, else the fastest that answered at all.
 KaserNetworkItem? kaserFastest(
   List<KaserNetworkItem> items,
@@ -639,12 +674,16 @@ class KaserNetworksList extends HookConsumerWidget with InfraLogger {
 
     final prefs = ref.watch(sharedPreferencesProvider).value;
     final picked = useState<String?>(null);
+    final optimisticTag = useState<String?>(null);
     final prefLoaded = useState(false);
     // a tap made while the service was down, still waiting for the core to take it
     final pendingPick = useState(false);
     if (!prefLoaded.value && prefs != null) {
       prefLoaded.value = true;
-      picked.value = prefs.getString(_pickedTagPrefKey);
+      final saved = prefs.getString(_pickedTagPrefKey);
+      if (saved != null && saved != 'lowest' && saved != 'balance') {
+        picked.value = saved;
+      }
     }
 
     final configAsync = useFuture(
@@ -729,15 +768,12 @@ class KaserNetworksList extends HookConsumerWidget with InfraLogger {
 
     // His pick wins. Once the live group carries the servers, select the one he chose, also when he
     // chose it while the service was down. Once per connection: after that, a switch made anywhere
-    // else (the proxy list, "fastest") is his newest pick and is never undone here. The pick is
-    // dropped when the config no longer holds that server, as a refresh can rewrite it.
-    // Runs after the frame because changeProxy writes provider state.
+    // else (the proxy list, "fastest") is his newest pick and is never undone here. Never silently
+    // wipe the saved pick on disconnect or transient live-group mismatches — only if the profile's
+    // own saved server list no longer contains it.
     final appliedFor = useState<String?>(null);
-    // A group arriving is not the same as a connection that can take a switch: after a restart the
-    // group comes back while the core is still settling, and a select sent then lands on a dying
-    // transport. Wait for a settled connection and a core that has answered once.
     final settled = connection != null && connection.isRunning && !connection.isSwitching;
-    final coreReady = ref.watch(hiddifyCoreServiceProvider).coreReady;
+    final coreReady = useValueListenable(ref.watch(hiddifyCoreServiceProvider).coreReadyNotifier);
     useEffect(() {
       final group = liveGroup;
       final wanted = picked.value;
@@ -748,47 +784,103 @@ class KaserNetworksList extends HookConsumerWidget with InfraLogger {
         return null;
       }
       if (appliedFor.value == group.tag && !pendingPick.value) return null;
-      final member = wanted != null && group.items.any((e) => e.tag == wanted);
-      if (wanted != null && !member) {
-        picked.value = null;
-        pendingPick.value = false;
-        appliedFor.value = group.tag;
-        final store = prefs;
-        if (store != null) unawaited(store.remove(_pickedTagPrefKey));
+      final matched = _matchLiveItem(group, wanted);
+      if (wanted != null && matched == null) {
+        // Only clear if the loaded profile config itself dropped this server; never wipe on
+        // transient core/tag mismatches or while disconnected.
+        if (configAsync.hasData && items.isNotEmpty && _findNetworkItem(items, wanted) == null) {
+          picked.value = null;
+          optimisticTag.value = null;
+          pendingPick.value = false;
+          appliedFor.value = group.tag;
+          final store = prefs;
+          if (store != null) unawaited(store.remove(_pickedTagPrefKey));
+        }
         return null;
       }
       appliedFor.value = group.tag;
       pendingPick.value = false;
-      if (!member || group.selected == wanted) return null;
+      if (matched == null) return null;
+      final matchedTag = matched.tag as String;
+      if (group.selected == matchedTag) {
+        optimisticTag.value = null;
+        return null;
+      }
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        ref.read(proxiesOverviewNotifierProvider.notifier).changeProxy(group.tag, wanted);
+        ref.read(proxiesOverviewNotifierProvider.notifier).changeProxy(group.tag, matchedTag);
       });
       return null;
-    }, [liveGroup?.tag, liveGroup?.selected, liveGroup?.items.length, picked.value, pendingPick.value, settled, coreReady]);
+    }, [
+      liveGroup?.tag,
+      liveGroup?.selected,
+      liveGroup?.items.length,
+      picked.value,
+      pendingPick.value,
+      settled,
+      coreReady,
+      items.length,
+      configAsync.hasData,
+    ]);
+
+    // Sync optimistic label once the live core confirms a matching selection.
+    useEffect(() {
+      final opt = optimisticTag.value;
+      final sel = liveGroup?.selected;
+      if (opt == null || sel == null || sel.isEmpty) return null;
+      if (sel == opt || _cleanTag(sel) == _cleanTag(opt)) {
+        optimisticTag.value = null;
+      }
+      return null;
+    }, [liveGroup?.selected, optimisticTag.value]);
 
     if (profileId == null || (configAsync.hasData && items.isEmpty)) {
       return const SliverToBoxAdapter(child: SizedBox.shrink());
     }
 
-    final selectedTag = liveGroup?.selected ?? picked.value;
+    // Keep showing the user's optimistic pick or last saved pick when disconnected/switching
+    // instead of flashing back to "Choose a server".
+    final selectedTag = optimisticTag.value ?? (serviceRunning ? (liveGroup?.selected ?? picked.value) : picked.value);
     final delayOf = kaserDelays(probes, liveGroup);
     final throughOf = kaserThroughTags(liveGroup);
-    final selected = items.where((i) => i.tag == selectedTag).firstOrNull;
+    final selected = _findNetworkItem(items, selectedTag);
 
     Future<void> select(KaserNetworkItem item) async {
+      final notifications = ref.read(inAppNotificationControllerProvider);
       picked.value = item.tag;
+      optimisticTag.value = item.tag;
       final group = liveGroup;
-      final inGroup = group != null && group.items.any((e) => e.tag == item.tag);
-      // The card answers this tap itself. Leaving the pick pending made the next update of the
-      // group ask the core for the same switch again, on top of the one still in flight. A pick
-      // made with no connection is the one that waits for the next one.
-      pendingPick.value = !inGroup;
-      appliedFor.value = group?.tag;
-      final switchFuture = group != null && inGroup
-          ? ref.read(proxiesOverviewNotifierProvider.notifier).changeProxy(group.tag, item.tag)
-          : null;
+      final matched = _matchLiveItem(group, item.tag);
       await prefs?.setString(_pickedTagPrefKey, item.tag);
-      if (switchFuture != null) await switchFuture;
+
+      if (!serviceRunning) {
+        pendingPick.value = true;
+        appliedFor.value = null;
+        return;
+      }
+      if (group == null || matched == null) {
+        pendingPick.value = true;
+        appliedFor.value = null;
+        loggy.warning(
+          'cannot switch live right now (groupLoaded=${group != null}, matched=${matched != null})',
+        );
+        notifications.showInfoToast(strings.switchNotReady);
+        return;
+      }
+      final targetTag = matched.tag as String;
+      pendingPick.value = false;
+      appliedFor.value = group.tag;
+      try {
+        await ref.read(proxiesOverviewNotifierProvider.notifier).changeProxy(group.tag, targetTag);
+        final after = ref.read(proxiesOverviewNotifierProvider).value;
+        final confirmed = after != null && (after.selected == targetTag || _cleanTag(after.selected) == _cleanTag(targetTag));
+        if (confirmed) {
+          optimisticTag.value = null;
+        }
+      } catch (e) {
+        optimisticTag.value = null;
+        loggy.warning('live switch threw error: $e');
+        notifications.showErrorToast(strings.switchFailed);
+      }
     }
 
     return SliverToBoxAdapter(
@@ -914,12 +1006,29 @@ class KaserNetworkSheet extends HookConsumerWidget {
     final delayOf = kaserDelays(probes, liveGroup);
     final throughOf = kaserThroughTags(liveGroup);
     final fastest = kaserFastest(items, delayOf, through: throughOf);
+
+    // Freeze the displayed row order the moment the sheet opens so live ping updates only refresh
+    // numbers in place and rows NEVER jump under the user's finger while tapping.
+    final frozenOrder = useMemoized(
+      () => [
+        for (final item in kaserSortedByDelay(items, delayOf, through: throughOf)) item.tag,
+      ],
+      const [],
+    );
+    final orderRank = useMemoized(
+      () => {for (var i = 0; i < frozenOrder.length; i++) frozenOrder[i]: i},
+      [frozenOrder],
+    );
+    final orderedItems = [...items]
+      ..sort((a, b) {
+        final ra = orderRank[a.tag] ?? (frozenOrder.length + items.indexOf(a));
+        final rb = orderRank[b.tag] ?? (frozenOrder.length + items.indexOf(b));
+        return ra.compareTo(rb);
+      });
+
     useEffect(() {
       if (!ref.read(hiddifyCoreServiceProvider).isSwitchingOutbound) {
         onOpen?.call();
-        // Opening the sheet is the refresh he taps: the config list and the panel's groups come back
-        // in the same action, so the tabs are there when it finishes.
-        unawaited(kaserRefreshList(ref));
       }
       return null;
     }, const []);
@@ -932,7 +1041,7 @@ class KaserNetworkSheet extends HookConsumerWidget {
     ];
 
     final filtered = [
-      for (final item in kaserSortedByDelay(items, delayOf, through: throughOf))
+      for (final item in orderedItems)
         if (query.value.isEmpty || item.display.toLowerCase().contains(query.value.toLowerCase()))
           if (tab.value == strings.allServers ||
               kaserTabHasTag(groups, tab.value, item.tag, display: item.display) ||
@@ -1003,7 +1112,10 @@ class KaserNetworkSheet extends HookConsumerWidget {
               separatorBuilder: (_, _) => const Divider(height: 1, indent: 44),
               itemBuilder: (context, index) {
                 final item = filtered[index];
-                final selected = item.tag == selectedTag;
+                final selTag = selectedTag;
+                final selected =
+                    selTag != null &&
+                    (item.tag == selTag || _cleanTag(item.tag) == _cleanTag(selTag));
                 final delay = delayOf[item.tag];
                 return InkWell(
                   onTap: () => onSelect(item),

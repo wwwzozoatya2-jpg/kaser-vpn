@@ -29,21 +29,26 @@ String formatRecord(LogRecord r) {
 /// A UUID: the account id in vless/vmess/trojan links and configs.
 final _uuidPattern = RegExp(r'\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b');
 
+/// Any proxy URI (vless, vmess, trojan, ss, ssr, hysteria, hy2, tuic, ssh, kaser-ssh, wg).
+final _proxyUriPattern = RegExp(
+  r'\b(?:kaser-ssh|vless|vmess|trojan|ss|ssr|hysteria2?|hy2|tuic|ssh|wireguard|wg)://[^\s"<>]+',
+  caseSensitive: false,
+);
+
 /// userinfo in a URL: `scheme://user:pass@host`, and the base64 of
 /// `method:password` that an `ss://` link carries the same way.
 final _userInfoPattern = RegExp(r'://[^/@\s]+@');
 
-/// A vmess link is one base64 JSON document with the uuid inside, so the
-/// whole body has to go.
-final _vmessPattern = RegExp(r'\bvmess://[A-Za-z0-9+/=_-]+');
-
-/// `password=...` / `uuid=...` style fields in engine config dumps.
-final _secretParamPattern = RegExp(r'\b(password|passwd|pwd|uuid|security|token)="?[^"&,}\]\s]+"?', caseSensitive: false);
+/// Sensitive key=value or "key": "value" fields in engine/HTTP dumps.
+final _secretParamPattern = RegExp(
+  r'''\b(password|passwd|pwd|uuid|security|token|sni|server_name|serverName|server|host|path|pbk|public_key|short_id|sid|fp|authority|proxy_host|proxyHost|proxy_user|proxyUser|proxy_pass|proxyPass|private_key|privateKey|private_key_passphrase|payload)["']?\s*[:=]\s*["']?[^"&,}\]\s\r\n]+["']?''',
+  caseSensitive: false,
+);
 
 /// The text with every credential-shaped part replaced by `***`.
 String maskSecrets(String text) {
   var out = text;
-  out = out.replaceAll(_vmessPattern, 'vmess://***');
+  out = out.replaceAll(_proxyUriPattern, '***://***');
   out = out.replaceAll(_userInfoPattern, '://***@');
   out = out.replaceAll(_uuidPattern, '***');
   out = out.replaceAllMapped(_secretParamPattern, (m) => '${m[1]}=***');

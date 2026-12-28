@@ -42,6 +42,7 @@ ProfileParser profileParser(Ref ref) {
   final core = ref.watch(hiddifyCoreServiceProvider);
   return ProfileParser(
     httpClient: ref.watch(httpClientProvider),
+    workingDir: ref.watch(appDirectoriesProvider).requireValue.workingDir.path,
     coreFetch: (url, userAgent, {required cancel}) {
       final call = core.fetchUrl(url, userAgent: userAgent, timeout: const Duration(seconds: 12));
       unawaited(cancel.then((_) => call.cancel()));

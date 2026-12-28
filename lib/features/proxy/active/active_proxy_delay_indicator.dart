@@ -10,6 +10,7 @@ import 'package:hiddify/core/widget/shimmer_skeleton.dart';
 import 'package:hiddify/core/widget/unique_keys_layout.dart';
 import 'package:hiddify/features/connection/model/connection_status.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
+import 'package:hiddify/features/kaser/kaser_strings.dart';
 import 'package:hiddify/features/proxy/active/active_proxy_notifier.dart';
 import 'package:hiddify/features/proxy/model/proxy_entity.dart';
 import 'package:hiddify/features/stats/notifier/stats_notifier.dart';
@@ -77,23 +78,38 @@ class ActiveProxyDelayIndicator extends HookConsumerWidget with InfraLogger {
         lastFlow.value != null && DateTime.now().difference(lastFlow.value!) < const Duration(seconds: 5);
     final dead = ((delay > 0 && !isValid) || card?.serverStatus == StepStatus.failed) && !aliveByTraffic;
     final offer = card?.offerLowest ?? false;
+    final fastestName = cleanOutboundName(card?.fastest);
+    final fastestDelay = card?.fastest?.urlTestDelay ?? 0;
+    final offerLabel = fastestName.isNotEmpty
+        ? KaserStrings.of(context).switchToFastestNamed(fastestName, fastestDelay)
+        : t.connection.health.useFastest;
 
     final content = switch ((offer, dead)) {
-      (true, _) => Row(
+      (true, _) => ConstrainedBox(
         key: const ValueKey('offer'),
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 28,
-            height: 28,
-            decoration: BoxDecoration(color: error.withValues(alpha: .18), shape: BoxShape.circle),
-            child: Center(child: Icon(FluentIcons.wifi_off_24_regular, size: 16, color: error)),
-          ),
-          const Gap(8),
-          Icon(Icons.bolt_rounded, size: 18, color: green),
-          const Gap(4),
-          Text(t.connection.health.useFastest, style: bold?.copyWith(color: green)),
-        ],
+        constraints: const BoxConstraints(maxWidth: 290),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 28,
+              height: 28,
+              decoration: BoxDecoration(color: error.withValues(alpha: .18), shape: BoxShape.circle),
+              child: Center(child: Icon(FluentIcons.wifi_off_24_regular, size: 16, color: error)),
+            ),
+            const Gap(8),
+            Icon(Icons.bolt_rounded, size: 18, color: green),
+            const Gap(4),
+            Flexible(
+              child: Text(
+                offerLabel,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: bold?.copyWith(color: green),
+              ),
+            ),
+          ],
+        ),
       ),
       (_, true) => Row(
         key: const ValueKey('dead'),

@@ -8,6 +8,10 @@ import android.content.Context
 import android.content.Intent
 import android.Manifest
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.Uri
 import android.net.VpnService
 import android.os.Build
@@ -51,6 +55,8 @@ class MainActivity : FlutterFragmentActivity(), ServiceConnection.Callback {
     }
 
     private val connection = ServiceConnection(this, this)
+    private var kaserSystemChannel: io.flutter.plugin.common.MethodChannel? = null
+    private var kaserNetCallback: ConnectivityManager.NetworkCallback? = null
 
     val logList = LinkedList<String>()
     var logCallback: ((Boolean) -> Unit)? = null
@@ -107,6 +113,51 @@ class MainActivity : FlutterFragmentActivity(), ServiceConnection.Callback {
                 result.notImplemented()
             }
         }
+        kaserSystemChannel = io.flutter.plugin.common.MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "kaser.vpn/system",
+        ).apply {
+            setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "openVpnSettings" -> {
+                        runCatching {
+                            startActivity(
+                                Intent(android.provider.Settings.ACTION_VPN_SETTINGS)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
+                        result.success(null)
+                    }
+                    "requestIgnoreBatteryOptimization" -> {
+                        @SuppressLint("BatteryLife")
+                        val opened = runCatching {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                                startActivity(
+                                    Intent(
+                                        android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                        Uri.parse("package:$packageName"),
+                                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            }
+                            true
+                        }.getOrElse {
+                            runCatching {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                                    startActivity(
+                                        Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    )
+                                }
+                            }
+                            false
+                        }
+                        result.success(opened)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
+        registerKaserNetworkCallback()
         instance = this
         reconnect()
         flutterEngine.plugins.add(MethodHandler(lifecycleScope))
@@ -284,15 +335,48 @@ class MainActivity : FlutterFragmentActivity(), ServiceConnection.Callback {
 
 
 
+    private fun registerKaserNetworkCallback() {
+        runCatching {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+            unregisterKaserNetworkCallback()
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    runOnUiThread {
+                        runCatching {
+                            kaserSystemChannel?.invokeMethod("onNetworkAvailable", null)
+                        }
+                    }
+                }
+            }
+            val request = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build()
+            cm.registerNetworkCallback(request, callback)
+            kaserNetCallback = callback
+        }
+    }
+
+    private fun unregisterKaserNetworkCallback() {
+        val cb = kaserNetCallback ?: return
+        kaserNetCallback = null
+        runCatching {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+            cm.unregisterNetworkCallback(cb)
+        }
+    }
+
     override fun onDestroy() {
+        unregisterKaserNetworkCallback()
+        kaserSystemChannel?.setMethodCallHandler(null)
+        kaserSystemChannel = null
         connection.disconnect()
         super.onDestroy()
     }
 
     /**
      * The app picked in a share sheet opens in its own task. Without this the system starts it
-     * in Hiddify's task, on top of this activity: after sharing a log to Telegram, the Hiddify
-     * icon and its recents card brought back Telegram's share screen instead of Hiddify.
+     * in Kaser VPN's task, on top of this activity: after sharing a log to Telegram, the Kaser VPN
+     * icon and its recents card brought back Telegram's share screen instead of Kaser VPN.
      * share_plus starts the sheet from here and has no option for it, so the flag is added to
      * the intent inside every chooser this activity starts (startActivity comes through here).
      */

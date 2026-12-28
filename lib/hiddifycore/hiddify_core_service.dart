@@ -10,6 +10,8 @@ import 'package:hiddify/core/directories/directories_provider.dart';
 import 'package:hiddify/core/logger/core_logger.dart';
 import 'package:hiddify/core/notification/in_app_notification_controller.dart';
 import 'package:hiddify/features/connection/model/connection_failure.dart';
+import 'package:hiddify/features/kaser/kaser_ssh.dart';
+import 'package:hiddify/features/kaser/kaser_ssh_injector.dart';
 import 'package:hiddify/features/log/model/log_level.dart' as config_log_level;
 import 'package:hiddify/features/profile/data/ssh_tls.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
@@ -156,9 +158,16 @@ class HiddifyCoreService with InfraLogger {
           ChangeHiddifySettingsRequest(hiddifySettingsJson: jsonEncode(options.toJson())),
         );
         if (res.messageType != MessageType.EMPTY) return left("${res.messageType} ${res.message}");
-        await core.bgClient.changeHiddifySettings(
-          ChangeHiddifySettingsRequest(hiddifySettingsJson: jsonEncode(options.toJson())),
-        );
+        try {
+          await core.bgClient.changeHiddifySettings(
+            ChangeHiddifySettingsRequest(hiddifySettingsJson: jsonEncode(options.toJson())),
+            options: CallOptions(timeout: const Duration(seconds: 5)),
+          );
+        } on GrpcError catch (e) {
+          loggy.warning("bgClient changeHiddifySettings skipped while active: ${e.codeName}");
+        } catch (e) {
+          loggy.warning("bgClient changeHiddifySettings skipped: ${e.runtimeType}");
+        }
       } on GrpcError catch (e) {
         if (e.code == StatusCode.unavailable) {
           loggy.debug("background core is not started yet! $e");
@@ -172,21 +181,67 @@ class HiddifyCoreService with InfraLogger {
   }
 
   /// The config the core is handed: his own file, unless it holds an SSH outbound that has to run
-  /// inside TLS and does not say so. Then a copy beside it carries the TLS block, and the core is
-  /// started from the copy; his own file is never rewritten.
+  /// inside TLS and does not say so, or decrypted `kaser-ssh` injector entries that need
+  /// private-key substitution / desktop direct bypass rules. Then a copy beside it carries those
+  /// patches, and the core is started from the copy; his own file is never rewritten.
   String _configForCore(String path) {
     try {
       final file = File(path);
       if (!file.existsSync()) return path;
-      final patched = kaserSshTlsConfig(file.readAsStringSync());
-      if (patched == null) return path;
+      final raw = file.readAsStringSync();
+      var current = raw;
+      var changed = false;
+
+      try {
+        final workingDir = ref.read(appDirectoriesProvider).requireValue.workingDir.path;
+        final sshEntries = kaserLoadSshStoreSync(workingDir);
+        final sshPatched = kaserPatchSingBoxForSsh(
+          current,
+          sshEntries,
+          addDirectBypass: !Platform.isAndroid,
+        );
+        if (sshPatched != null) {
+          current = sshPatched;
+          changed = true;
+        }
+      } catch (e) {
+        loggy.warning("could not apply kaser ssh config patch: ${e.runtimeType}");
+      }
+
+      final tlsPatched = kaserSshTlsConfig(current);
+      if (tlsPatched != null) {
+        current = tlsPatched;
+        changed = true;
+      }
+
+      if (!changed) return path;
       final copy = File('$path.kaser-ssh.json');
-      copy.writeAsStringSync(patched);
-      loggy.info("this config holds an SSH server that answers TLS; the core gets a copy that says so");
+      copy.writeAsStringSync(current);
+      loggy.info("core config prepared with encrypted ssh adjustments");
       return copy.path;
     } catch (e) {
-      loggy.warning("could not read the config to check for an SSH server on TLS: $e");
+      loggy.warning("could not prepare config for core: ${e.runtimeType}");
       return path;
+    }
+  }
+
+  Future<void> _startDesktopSshInjectorIfNeeded() async {
+    if (Platform.isAndroid) return;
+    try {
+      final workingDir = ref.read(appDirectoriesProvider).requireValue.workingDir.path;
+      final sshEntries = kaserLoadSshStoreSync(workingDir);
+      await KaserSshInjector.instance.start(sshEntries);
+    } catch (e) {
+      loggy.warning("could not start desktop ssh injector: ${e.runtimeType}");
+    }
+  }
+
+  Future<void> _stopDesktopSshInjectorIfNeeded() async {
+    if (Platform.isAndroid) return;
+    try {
+      await KaserSshInjector.instance.stop();
+    } catch (e) {
+      loggy.warning("could not stop desktop ssh injector: ${e.runtimeType}");
     }
   }
 
@@ -210,12 +265,13 @@ class HiddifyCoreService with InfraLogger {
         _stopUnconfirmed = false;
         loggy.info("the previous core closed; starting");
       }
-      _answeredSinceStart = false;
+      _setCoreReady(false);
       final stops = _stopRequests.value;
       // the last connection's list, or a new one would first show its proxies and flags
       latest = OutboundGroupList();
       statusController.add(currentState = const CoreStatus.starting());
       loggy.debug("starting");
+      await _startDesktopSshInjectorIfNeeded();
       if (core.managesLifecycle) {
         try {
           await core.startManaged(path, name, disableMemoryLimit);
@@ -367,10 +423,12 @@ class HiddifyCoreService with InfraLogger {
             // A stop the platform did not confirm leaves its core alive: remember it, so the next
             // start closes it instead of starting over it.
             _stopUnconfirmed = !confirmed;
+            await _stopDesktopSshInjectorIfNeeded();
             statusController.add(currentState = const CoreStatus.stopped());
             return right(unit);
           } catch (error) {
             _stopUnconfirmed = true;
+            await _stopDesktopSshInjectorIfNeeded();
             statusController.add(currentState = const CoreStatus.stopped());
             return left(error.toString());
           }
@@ -392,6 +450,7 @@ class HiddifyCoreService with InfraLogger {
           // left("failed to stop core: $e");
         }
         if (!await core.stop()) {}
+        await _stopDesktopSshInjectorIfNeeded();
         _stopUnconfirmed = false;
         statusController.add(currentState = const CoreStatus.stopped());
         if (errMsg.isNotEmpty) return left(errMsg);
@@ -440,7 +499,7 @@ class HiddifyCoreService with InfraLogger {
       if (managed == true) {
         // as after a restart, but the connection stays up: the listeners on the engine follow the
         // reloaded config (its outbounds, its status)
-        _answeredSinceStart = false;
+        _setCoreReady(false);
         await startListeningLogs('bg', core.bgClient);
         ref.read(coreRestartSignalProvider.notifier).restart();
         return right(unit);
@@ -466,7 +525,7 @@ class HiddifyCoreService with InfraLogger {
       loggy.debug("restarting");
       path = _configForCore(path);
       // a restarted core is not ready until it answers once
-      _answeredSinceStart = false;
+      _setCoreReady(false);
       if (core.managesLifecycle) {
         try {
           // a connection in the VPN service restarts there, without being torn down and installed
@@ -548,7 +607,7 @@ class HiddifyCoreService with InfraLogger {
             .outboundsInfo(Empty())
             .cancelOnUnsubscribe
             .map((event) {
-              _answeredSinceStart = true;
+              _setCoreReady(true);
               return event.items.isEmpty ? null : event.items.first;
             });
         return;
@@ -583,7 +642,7 @@ class HiddifyCoreService with InfraLogger {
             .mainOutboundsInfo(Empty())
             .cancelOnUnsubscribe
             .map((event) {
-              _answeredSinceStart = true;
+              _setCoreReady(true);
               return latest = event;
             })
             .startWith(latest);
@@ -652,7 +711,7 @@ class HiddifyCoreService with InfraLogger {
     if (_channelDead) await _rebuildChannel();
     try {
       final answer = await call();
-      _answeredSinceStart = true;
+      _setCoreReady(true);
       return answer;
     } catch (error) {
       if (!isCoreGoneError(error) || coreUnavailable) rethrow;
@@ -686,10 +745,20 @@ class HiddifyCoreService with InfraLogger {
 
   /// Whether the core has answered once since the last start, restart or hot reload. A core that
   /// has just been restarted says "started" before its channel is usable, and a call sent in that
-  /// gap is the call that fails or hangs.
-  bool _answeredSinceStart = false;
+  /// gap is the call that fails or hangs. Exposed as a [ValueNotifier] so UI widgets react as soon
+  /// as the core becomes ready.
+  final coreReadyNotifier = ValueNotifier<bool>(false);
 
-  bool get coreReady => _answeredSinceStart;
+  bool get coreReady => coreReadyNotifier.value;
+
+  void _setCoreReady(bool value) {
+    if (coreReadyNotifier.value != value) coreReadyNotifier.value = value;
+  }
+
+  /// Tracks in-flight live urlTest calls so a manual outbound switch can briefly yield instead of
+  /// colliding head-on with a heavy group test inside the core.
+  int _activeUrlTests = 0;
+  Completer<void>? _urlTestIdle;
 
   /// A stop the platform never confirmed: the app shows the connection as down while the service's
   /// core may still be closing. Starting a new connection over it is the state where a select
@@ -741,13 +810,16 @@ class HiddifyCoreService with InfraLogger {
       beginOutboundSwitch();
       core.notifyManualSwitch();
       try {
+        final pendingTest = _urlTestIdle?.future;
+        if (pendingTest != null) {
+          await pendingTest.timeout(const Duration(milliseconds: 1500), onTimeout: () {});
+        }
         final res = await _withChannel(
           () => core.bgClient.selectOutbound(
             SelectOutboundRequest(groupTag: groupTag, outboundTag: outboundTag),
             // The core swaps the selection first, then closes every connection the group carries
-            // before it answers. On a busy tunnel that can outlast a second, and a deadline there
-            // read as "the switch failed" while the core had already switched.
-            options: CallOptions(timeout: const Duration(seconds: 5)),
+            // before it answers. Give it enough headroom on busy mobile links without hanging forever.
+            options: CallOptions(timeout: const Duration(seconds: 12)),
           ),
         );
         if (res.code != ResponseCode.OK) return left("${res.code} ${res.message}");
@@ -773,6 +845,8 @@ class HiddifyCoreService with InfraLogger {
       loggy.debug("url test");
       final isGroupTest = tag.isEmpty || tag == 'select' || tags.length > 1;
       final timeout = isGroupTest ? const Duration(seconds: 60) : const Duration(seconds: 15);
+      _activeUrlTests++;
+      _urlTestIdle ??= Completer<void>();
       try {
         final res = await _withChannel(
           () => core.bgClient.urlTest(
@@ -790,6 +864,13 @@ class HiddifyCoreService with InfraLogger {
         }
         loggy.error("error in url test: $e");
         rethrow;
+      } finally {
+        if (_activeUrlTests > 0) _activeUrlTests--;
+        if (_activeUrlTests == 0) {
+          final done = _urlTestIdle;
+          _urlTestIdle = null;
+          if (done != null && !done.isCompleted) done.complete();
+        }
       }
     });
   }

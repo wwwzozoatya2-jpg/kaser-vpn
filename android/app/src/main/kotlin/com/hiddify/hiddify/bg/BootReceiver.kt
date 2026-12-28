@@ -3,9 +3,13 @@ package com.hiddify.hiddify.bg
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.net.VpnService
+import android.os.Build
+import android.os.UserManager
 import android.util.Log
 import com.hiddify.hiddify.Application
 import com.hiddify.hiddify.Settings
+import com.hiddify.hiddify.constant.ServiceMode
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.GlobalScope
@@ -31,9 +35,18 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action
         if (action != Intent.ACTION_BOOT_COMPLETED &&
+            action != Intent.ACTION_LOCKED_BOOT_COMPLETED &&
             action != ACTION_QUICKBOOT_POWERON &&
             action != ACTION_HTC_QUICKBOOT_POWERON
         ) return
+        // Credential-encrypted SharedPreferences cannot be read before the user unlocks on Android N+.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            val um = context.getSystemService(Context.USER_SERVICE) as? UserManager
+            if (um != null && !um.isUserUnlocked) {
+                Log.i(TAG, "user storage still locked on $action, waiting for BOOT_COMPLETED")
+                return
+            }
+        }
         // A receiver's process is not set up by Application.onCreate alone: it says so itself.
         Application.initialize(context)
         val appContext = context.applicationContext
@@ -42,6 +55,10 @@ class BootReceiver : BroadcastReceiver() {
             try {
                 withTimeoutOrNull(RECEIVER_TIMEOUT_MS) {
                     if (!Settings.connectOnBoot) return@withTimeoutOrNull
+                    if (Settings.serviceMode == ServiceMode.VPN && VpnService.prepare(appContext) != null) {
+                        Log.i(TAG, "VPN permission not granted yet, leaving the tunnel off at boot")
+                        return@withTimeoutOrNull
+                    }
                     val config = Settings.activeConfigPath
                     if (config.isBlank()) {
                         Log.i(TAG, "no config to connect with, leaving the tunnel off")

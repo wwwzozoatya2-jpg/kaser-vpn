@@ -334,6 +334,7 @@ class BoxService(
             coroutineContext.ensureActive()
 
             if (startCore) {
+                sshInjector.startFromFile(File(Settings.workingDir, "kaser_ssh_injector.json"))
                 Mobile.start("","")
                 coroutineContext.ensureActive()
             }
@@ -412,6 +413,7 @@ class BoxService(
 //            }
 //            Seq.destroyRef(refnum)
 //        }
+        sshInjector.stop()
         Mobile.stop()
 //        boxService = null
         startService(startedCore)?.let { teardown(it) }
@@ -469,6 +471,13 @@ class BoxService(
     /** Kaser: watches the tunnel itself, so a connection that stopped carrying traffic comes back. */
     private var watchdog: TunnelWatchdog? = null
 
+    /** Kaser: local TCP/TLS/HTTP-payload injector for encrypted `kaser-ssh` entries. */
+    private val sshInjector = KaserSshInjector { socket ->
+        if (service is android.net.VpnService) {
+            service.protect(socket)
+        }
+    }
+
     private fun stopService() {
         if (status.value == Status.Stopped || status.value == Status.Stopping) return
         status.value = Status.Stopping
@@ -509,6 +518,8 @@ class BoxService(
         Settings.startedByUser = false
         unregisterBootNetworkCallback()
         stopWatchdog()
+        sshInjector.stop()
+        KaserLanProxy.stop(service, persistDisabled = true)
         withContext(Dispatchers.Main) {
             if (receiverRegistered) {
                 service.unregisterReceiver(receiver)

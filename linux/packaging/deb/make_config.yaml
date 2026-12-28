@@ -54,7 +54,7 @@ postuninstall_scripts:
     esac
 
 keywords:
-  - Hiddify
+  - Kaser VPN
   - Proxy
   - VPN
   - V2ray

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  Hiddify AppStream Metadata
+  Kaser VPN AppStream Metadata
   Place this file at: linux/packaging/myappid.appdata.xml
 -->
 <component type="desktop-application">
@@ -11,17 +11,17 @@
   <name>Kaser VPN</name>
   <summary>Modern Proxy and VPN Manager for Linux</summary>
 
-  <developer_name>Hiddify</developer_name>
+  <developer_name>Kaser VPN</developer_name>
   <update_contact>linux@hiddify.com</update_contact>
 
   <description>
     <p>
-      Hiddify is an advanced proxy and VPN client built for privacy and control. 
+      Kaser VPN is an advanced proxy and VPN client built for privacy and control. 
       It supports multiple backend protocols including V2Ray, Xray, Clash, and Sing-box, 
       providing flexibility and performance for all kinds of network configurations.
     </p>
     <p>
-      Designed with simplicity in mind, Hiddify helps users connect securely and 
+      Designed with simplicity in mind, Kaser VPN helps users connect securely and 
       manage complex proxy configurations through a clean graphical interface.
     </p>
   </description>
@@ -29,7 +29,7 @@
   <screenshots>
     <screenshot type="default">
       <image>https://hiddify.com/assets/hiddify-next-mobile.svg</image>
-      <caption>Main Interface of Hiddify</caption>
+      <caption>Main Interface of Kaser VPN</caption>
     </screenshot>
   </screenshots>
 
@@ -42,7 +42,7 @@
   </categories>
 
   <keywords>
-    <keyword>Hiddify</keyword>
+    <keyword>Kaser VPN</keyword>
     <keyword>Proxy</keyword>
     <keyword>VPN</keyword>
     <keyword>V2Ray</keyword>
@@ -73,7 +73,7 @@
   <releases>
     <release version="1.0.0" date="2025-10-25">
       <description>
-        <p>Initial Linux release of Hiddify with multi-protocol support and modern UI.</p>
+        <p>Initial Linux release of Kaser VPN with multi-protocol support and modern UI.</p>
       </description>
     </release>
   </releases>

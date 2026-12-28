@@ -1,12 +1,15 @@
 package com.hiddify.hiddify
 
+import android.content.Context
 import android.util.Log
 import com.hiddify.hiddify.bg.BoxService
+import com.hiddify.hiddify.bg.KaserLanProxy
 //import com.hiddify.hiddify.bg.BoxService.Companion.workingDir
 import com.hiddify.hiddify.constant.Status
 import com.hiddify.hiddify.utils.DeviceMemory
 import com.hiddify.hiddify.utils.answer
 import io.flutter.embedding.engine.plugins.FlutterPlugin
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 
@@ -19,15 +22,21 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 class MethodHandler(private val scope: CoroutineScope) : FlutterPlugin,
     MethodChannel.MethodCallHandler {
     private var channel: MethodChannel? = null
+    private var lanProxyChannel: MethodChannel? = null
+    private var lanProxyEventChannel: EventChannel? = null
+    private var appContext: Context? = null
 
     companion object {
         const val TAG = "A/MethodHandler"
         const val channelName = "com.hiddify.app/method"
+        const val lanProxyChannelName = "kaser.vpn/lan_proxy"
+        const val lanProxyEventChannelName = "kaser.vpn/lan_proxy/events"
 
         enum class Trigger(val method: String) {
             Setup("setup"),
@@ -41,15 +50,76 @@ class MethodHandler(private val scope: CoroutineScope) : FlutterPlugin,
     }
 
     override fun onAttachedToEngine(flutterPluginBinding: FlutterPlugin.FlutterPluginBinding) {
+        appContext = flutterPluginBinding.applicationContext
         channel = MethodChannel(
             flutterPluginBinding.binaryMessenger,
             channelName,
         )
         channel!!.setMethodCallHandler(this)
+
+        lanProxyChannel = MethodChannel(
+            flutterPluginBinding.binaryMessenger,
+            lanProxyChannelName,
+        ).apply {
+            setMethodCallHandler { call, result -> handleLanProxyCall(call, result) }
+        }
+        lanProxyEventChannel = EventChannel(
+            flutterPluginBinding.binaryMessenger,
+            lanProxyEventChannelName,
+        ).apply {
+            setStreamHandler(object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    KaserLanProxy.setEventSink(events)
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    KaserLanProxy.setEventSink(null)
+                }
+            })
+        }
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         channel?.setMethodCallHandler(null)
+        lanProxyChannel?.setMethodCallHandler(null)
+        lanProxyEventChannel?.setStreamHandler(null)
+        KaserLanProxy.setEventSink(null)
+        appContext = null
+    }
+
+    private fun handleLanProxyCall(call: MethodCall, result: MethodChannel.Result) {
+        val ctx = appContext ?: Application.application
+        scope.launch {
+            result.answer(call.method) {
+                withContext(Dispatchers.IO) {
+                    when (call.method) {
+                        "start" -> {
+                            val port = call.argument<Number>("port")?.toInt()
+                            val mixedPort = call.argument<Number>("mixedPort")?.toInt()
+                            KaserLanProxy.start(ctx, requestedPort = port, requestedMixedPort = mixedPort)
+                        }
+                        "stop" -> KaserLanProxy.stop(ctx, persistDisabled = true)
+                        "setPort" -> {
+                            val port = call.argument<Number>("port")?.toInt() ?: KaserLanProxy.DEFAULT_PORT
+                            val mixedPort = call.argument<Number>("mixedPort")?.toInt()
+                            KaserLanProxy.setPort(ctx, port = port, mixedPort = mixedPort)
+                        }
+                        "setMixedPort" -> {
+                            val mixedPort = call.argument<Number>("mixedPort")?.toInt()
+                                ?: KaserLanProxy.DEFAULT_MIXED_PORT
+                            KaserLanProxy.setMixedPort(mixedPort)
+                            true
+                        }
+                        "resetStats" -> {
+                            KaserLanProxy.resetStats()
+                            true
+                        }
+                        "getStatus" -> KaserLanProxy.getStatusMap()
+                        else -> null
+                    }
+                }
+            }
+        }
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {

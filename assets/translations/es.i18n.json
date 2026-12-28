@@ -1,6 +1,6 @@
 {
   "common": {
-    "appTitle": "Hiddify",
+    "appTitle": "Kaser VPN",
     "start": "Comenzar",
     "version": "Versión",
     "ok": "Aceptar",
@@ -98,7 +98,7 @@
   "intro": {
     "banner": "Todo lo que necesitas para un internet sin restricciones",
     "termsAndPolicyCaution(rich)": "Al continuar, aceptas los ${tap(@:pages.about.termsAndConditions)}",
-    "info(rich)": "Hecho con ❤️ por Hiddify. ${tap_source(Código abierto)} y ${tap_license(Licencia)}"
+    "info(rich)": "Hecho con ❤️ por Kaser VPN. ${tap_source(Código abierto)} y ${tap_license(Licencia)}"
   },
   "pages": {
     "home": {
@@ -218,7 +218,7 @@
         "share": "Compartir",
         "edit": "Editar",
         "shareTitle": "Compartir proxy",
-        "configHint": "Solo este proxy y los proxies por los que se conecta. Hiddify lo importa como cualquier configuración.",
+        "configHint": "Solo este proxy y los proxies por los que se conecta. Kaser VPN lo importa como cualquier configuración.",
         "editTitle": "Editar como perfil nuevo",
         "editMsg": "“${name}” se copia en un perfil nuevo que puedes editar. El original no cambia, porque una suscripción reemplaza sus proxies en cada actualización.",
         "editConfirm": "Copiar y editar",
@@ -238,7 +238,7 @@
         "received": "Recibido desde tu teléfono",
         "from": "Desde $address",
         "page": {
-          "title": "Enviar a Hiddify en tu televisor",
+          "title": "Enviar a Kaser VPN en tu televisor",
           "intro": "Añade una suscripción al televisor en cuatro pasos, sin escribirla con el mando.",
           "steps": {
             "network": {
@@ -277,7 +277,7 @@
       "updateSubscriptions": "Actualizar suscripciones",
       "share": {
         "title": "Compartir perfil",
-        "scanHint": "Escanéalo con Hiddify en otro dispositivo para añadir este perfil",
+        "scanHint": "Escanéalo con Kaser VPN en otro dispositivo para añadir este perfil",
         "link": "Enlace de suscripción",
         "config": "Configuración",
         "configHint": "El JSON completo con el que funciona este perfil, con tus ajustes incluidos",
@@ -288,9 +288,9 @@
         "tooLargeToCopy": "Demasiado grande para el portapapeles: compártelo o guárdalo como archivo",
         "toTv": {
           "button": "Enviar al televisor",
-          "scanHint": "En el televisor, abre Hiddify y toca + para añadir un perfil, y escanea el código que aparece. Los dos dispositivos deben estar en la misma red Wi-Fi.",
+          "scanHint": "En el televisor, abre Kaser VPN y toca + para añadir un perfil, y escanea el código que aparece. Los dos dispositivos deben estar en la misma red Wi-Fi.",
           "sent": "Enviado. Pulsa Importar en el televisor para añadirlo.",
-          "notTvCode": "Ese no es un código de Hiddify para televisor. En el televisor, toca + para añadir un perfil y mostrarlo.",
+          "notTvCode": "Ese no es un código de Kaser VPN para televisor. En el televisor, toca + para añadir un perfil y mostrarlo.",
           "expired": "El televisor ya no acepta enlaces con este código. Abre de nuevo la pantalla de añadir perfil en el televisor y escanea el código nuevo.",
           "busy": "El televisor tiene demasiados enlaces en espera. Impórtalos o descártalos en el televisor y vuelve a intentarlo.",
           "unreachable": "No se pudo conectar con el televisor. Comprueba que el teléfono y el televisor estén en la misma red Wi-Fi."
@@ -955,7 +955,7 @@
       "updateNow": "Actualizar ahora",
       "downloading": "Descargando…",
       "installing": "Iniciando el instalador…",
-      "allowInstall": "Permite que Hiddify instale aplicaciones en los ajustes que se abrieron y vuelve a intentarlo.",
+      "allowInstall": "Permite que Kaser VPN instale aplicaciones en los ajustes que se abrieron y vuelve a intentarlo.",
       "failed": "No se pudo instalar la actualización.",
       "openPage": "Abrir la página de la versión",
       "tryAgain": "Reintentar"
@@ -1002,7 +1002,7 @@
         "someApps": "Navegadores y la mayoría de las apps",
         "switched": "Se cambió al modo de proxy del sistema. Puedes cambiarlo en Ajustes.",
         "waitingTitle": "Esperando el permiso de administrador",
-        "waitingMsg": "Hiddify está esperando que permitas el modo VPN.",
+        "waitingMsg": "Kaser VPN está esperando que permitas el modo VPN.",
         "waitingWhere": "En la ventana que se abrió:",
         "waitingWindows": "Haz clic en «Sí».",
         "waitingMac": "Escribe la contraseña de tu Mac y confirma.",
@@ -1019,22 +1019,22 @@
         "helpProsTitle": "Ventajas",
         "helpConsTitle": "Ten en cuenta",
         "helpVpn": {
-          "what": "Hiddify añade una red virtual a tu ordenador y el tráfico de internet de cada app pasa por ella por sí solo: navegadores, Telegram, juegos, actualizaciones y el resto. No hay que configurar nada en cada app.",
+          "what": "Kaser VPN añade una red virtual a tu ordenador y el tráfico de internet de cada app pasa por ella por sí solo: navegadores, Telegram, juegos, actualizaciones y el resto. No hay que configurar nada en cada app.",
           "pros": [
-            "Todas las apps pasan por Hiddify, sin ajustes en cada una.",
+            "Todas las apps pasan por Kaser VPN, sin ajustes en cada una.",
             "También funcionan las apps que ignoran el proxy, como Telegram y los juegos.",
-            "Las búsquedas de nombres (DNS) también pasan por Hiddify, así que se abren los sitios bloqueados de ese modo."
+            "Las búsquedas de nombres (DNS) también pasan por Kaser VPN, así que se abren los sitios bloqueados de ese modo."
           ],
           "cons": [
-            "La primera vez, tu ordenador pide permiso de administrador para instalar el servicio en segundo plano de Hiddify. Después se conecta sin preguntar.",
+            "La primera vez, tu ordenador pide permiso de administrador para instalar el servicio en segundo plano de Kaser VPN. Después se conecta sin preguntar.",
             "Desactiva otras apps de VPN mientras lo uses: dos a la vez se estorban."
           ]
         },
         "helpSystemProxy": {
-          "what": "Hiddify cambia el ajuste de proxy de tu ordenador. Las apps que respetan ese ajuste, como los navegadores web, envían su tráfico por Hiddify; el resto se conecta directamente, como si Hiddify estuviera desactivado.",
+          "what": "Kaser VPN cambia el ajuste de proxy de tu ordenador. Las apps que respetan ese ajuste, como los navegadores web, envían su tráfico por Kaser VPN; el resto se conecta directamente, como si Kaser VPN estuviera desactivado.",
           "pros": [
             "No requiere permiso de administrador.",
-            "Se activa y desactiva rápido, y Hiddify restaura el ajuste al desconectarte.",
+            "Se activa y desactiva rápido, y Kaser VPN restaura el ajuste al desconectarte.",
             "Funciona junto con otras herramientas de red de tu ordenador."
           ],
           "cons": [
@@ -1135,18 +1135,18 @@
       "scrubSecrets": "Quitando IP, dominios y claves",
       "encryptingLogs": "Cifrando los registros",
       "notEncrypted": "Los registros no están cifrados",
-      "title": "Hiddify se cerró por un fallo la última vez",
+      "title": "Kaser VPN se cerró por un fallo la última vez",
       "msg": "Envía un informe para que lo arreglemos. Los registros van incluidos.",
-      "sendHiddify": "Enviar a Hiddify",
+      "sendHiddify": "Enviar a Kaser VPN",
       "sendHiddifyMsg": "La app sube el informe por sí sola",
       "sent": "Informe enviado. ¡Gracias!",
       "sendFailed": "No se pudo enviar el informe. Prueba con el correo o Telegram.",
-      "subject": "Informe de fallo de Hiddify",
+      "subject": "Informe de fallo de Kaser VPN",
       "problemTitle": "Informar de un problema",
       "problemMsg": "Cuéntanos qué falló. Los registros van incluidos.",
       "description": "¿Qué pasó? (opcional)",
       "descriptionHint": "Qué hiciste, qué esperabas y qué viste en su lugar",
-      "problemSubject": "Informe de problema de Hiddify",
+      "problemSubject": "Informe de problema de Kaser VPN",
       "back": "Atrás",
       "chooseHow": "¿Cómo quieres enviarlo?",
       "steps": {
@@ -1166,8 +1166,8 @@
         "openGithubMsg": "Inicia sesión en GitHub. Tu descripción, plataforma, versión y sistema ya están rellenados.",
         "openGithubButton": "Abrir GitHub",
         "dropInIssue": "Adjunta el informe y pulsa Create",
-        "telegramPrivate": "Privado: solo el equipo de soporte de Hiddify ve el informe.",
-        "emailPrivate": "Privado: solo el equipo de Hiddify lee el informe.",
+        "telegramPrivate": "Privado: solo el equipo de soporte de Kaser VPN ve el informe.",
+        "emailPrivate": "Privado: solo el equipo de Kaser VPN lee el informe.",
         "attachInChat": "Adjunta el informe en el chat del bot y envíalo",
         "attachHow": "Arrastra el archivo o usa el clip",
         "dropInIssueHow": "Arrastra el archivo a Additional Context o toca la barra bajo ese cuadro",
@@ -1181,7 +1181,7 @@
         "step1Msg": "Después se desactivan solos",
         "step2": "Conecta de nuevo y haz que ocurra el problema",
         "step2Msg": "Haz exactamente lo que hiciste cuando falló",
-        "step2Connected": "Hiddify se reconecta solo para empezar a registrar. Ahora repite lo que falló antes.",
+        "step2Connected": "Kaser VPN se reconecta solo para empezar a registrar. Ahora repite lo que falló antes.",
         "step3": "Vuelve aquí y envía tu informe",
         "step3Msg": "Abre de nuevo «Informar de un problema» y describe lo que viste",
         "privacy": "Las IP, dominios y claves se quitan antes de que nada salga de tu dispositivo. Los registros vuelven a la normalidad tras $minutes minutos.",
@@ -1257,7 +1257,7 @@
         "Abre los ajustes de proxy de la app",
         "Elige SOCKS5 o HTTP",
         "Introduce los valores de abajo · toca para copiar",
-        "Mantén Hiddify conectado"
+        "Mantén Kaser VPN conectado"
       ],
       "hint": "Modo proxy · cómo usarlo",
       "setPassword": "Poner contraseña",
@@ -1278,21 +1278,21 @@
     },
     "dbNewerThanApp": {
       "title": "Los datos guardados son de una versión más reciente",
-      "msg": "Tus perfiles y ajustes los guardó una versión más reciente de Hiddify y esta versión anterior no puede leerlos. Instala la última versión para conservarlos o bórralos para usar esta versión.",
+      "msg": "Tus perfiles y ajustes los guardó una versión más reciente de Kaser VPN y esta versión anterior no puede leerlos. Instala la última versión para conservarlos o bórralos para usar esta versión.",
       "deleteData": "Borrar datos",
       "deleteConfirm": "Se borran los datos guardados. Tus suscripciones y perfiles locales se vuelven a añadir cuando es posible; todo lo demás que guardó la versión más reciente se pierde.",
       "downloadLatest": "Descargar la última versión"
     },
     "dbBroken": {
       "title": "No se pueden abrir los datos guardados",
-      "msg": "Hiddify no pudo abrir sus perfiles guardados. Borra los datos guardados para empezar de nuevo: tus suscripciones y perfiles locales se vuelven a añadir cuando es posible, y tus ajustes se conservan.",
+      "msg": "Kaser VPN no pudo abrir sus perfiles guardados. Borra los datos guardados para empezar de nuevo: tus suscripciones y perfiles locales se vuelven a añadir cuando es posible, y tus ajustes se conservan.",
       "wipeData": "Borrar datos",
-      "wipeConfirm": "Se borran los datos guardados y Hiddify empieza de nuevo. Los perfiles que aún se pueden leer se vuelven a añadir; el resto no se puede recuperar.",
+      "wipeConfirm": "Se borran los datos guardados y Kaser VPN empieza de nuevo. Los perfiles que aún se pueden leer se vuelven a añadir; el resto no se puede recuperar.",
       "copyError": "Copiar error"
     },
     "telegramChannel": {
-      "title": "Únete a Hiddify en Telegram",
-      "msg": "Sigue el canal oficial de Hiddify para ver noticias, nuevas versiones y consejos para mantenerte conectado.",
+      "title": "Únete a Kaser VPN en Telegram",
+      "msg": "Sigue el canal oficial de Kaser VPN para ver noticias, nuevas versiones y consejos para mantenerte conectado.",
       "join": "Unirme al canal"
     }
   },

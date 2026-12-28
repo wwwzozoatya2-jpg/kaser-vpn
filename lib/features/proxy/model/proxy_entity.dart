@@ -42,6 +42,16 @@ String _sanitizedTag(String tag) => tag.replaceFirst(RegExp(r"\§[^]*"), "").tri
 const lowestGroupTag = 'lowest';
 const balanceGroupTag = 'balance';
 
+/// Clean user-facing outbound name from `tagDisplay` (falling back to sanitized `tag`).
+/// Never returns internal `§...` suffixes or group placeholders (`lowest`, `balance`).
+String cleanOutboundName(OutboundInfo? info) {
+  if (info == null) return '';
+  final raw = info.tagDisplay.trim().isNotEmpty ? info.tagDisplay : info.tag;
+  final cleaned = _sanitizedTag(raw).trim();
+  if (cleaned.isEmpty || cleaned == lowestGroupTag || cleaned == balanceGroupTag) return '';
+  return cleaned;
+}
+
 /// Where one step of the connection (the server, or the chain hop) stands.
 enum StepStatus {
   /// The step it dials through has not connected yet.
@@ -66,6 +76,7 @@ class ActiveProxyCardData {
     required this.hopStatus,
     required this.mainGroup,
     required this.offerLowest,
+    this.fastest,
   });
 
   /// How long the hop may connect before it counts as slow, then as failed. Psiphon gives up a
@@ -107,6 +118,7 @@ class ActiveProxyCardData {
           main.selectable &&
           lowest != null &&
           ConnectionConst.isValidDelay(lowest.urlTestDelay),
+      fastest: lowest,
     );
   }
 
@@ -137,6 +149,7 @@ class ActiveProxyCardData {
           hopStatus: waited < hopFailAfter ? StepStatus.slow : StepStatus.failed,
           mainGroup: mainGroup,
           offerLowest: offerLowest,
+          fastest: fastest,
         );
 
   /// The server that carries the traffic: the config the user picked, or the one its group chose.
@@ -165,6 +178,9 @@ class ActiveProxyCardData {
   /// The proxy the user picked failed while lowest's choice answers, so one tap moves the main group
   /// to lowest. A picked group, such as balance, is never offered the switch.
   final bool offerLowest;
+
+  /// The server chosen by the `lowest` group (used to display its real name on the switch button).
+  final OutboundInfo? fastest;
 }
 
 extension OutboundInfoCard on OutboundInfo {
