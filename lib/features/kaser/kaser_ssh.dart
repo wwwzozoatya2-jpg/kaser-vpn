@@ -1,5 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+
+import 'package:flutter/services.dart';
+
+const _kKaserSshSystemChannel = MethodChannel('kaser.vpn/system');
 
 /// Supported SSH tunneling modes for `kaser-ssh://` entries.
 enum KaserSshMode {
@@ -332,16 +337,26 @@ Map<String, dynamic>? _decodeKaserSshLine(String line) {
 /// Private file path storing decrypted SSH injector entries for Android `BoxService` & Desktop.
 File kaserSshStoreFile(String workingDir) => File('$workingDir${Platform.pathSeparator}kaser_ssh_injector.json');
 
-/// Persists SSH injector entries to disk inside the app-private working directory.
+/// Persists SSH injector entries to disk inside the app-private working directory,
+/// and notifies the running Android VPN service (if active) to reload listeners cleanly.
 Future<void> kaserSaveSshStore(String workingDir, List<KaserSshEntry> entries) async {
   final file = kaserSshStoreFile(workingDir);
   if (entries.isEmpty) {
     if (await file.exists()) await file.delete();
-    return;
+  } else {
+    await file.parent.create(recursive: true);
+    final encoded = jsonEncode([for (final e in entries) e.toJson()]);
+    await file.writeAsString(encoded, flush: true);
   }
-  await file.parent.create(recursive: true);
-  final encoded = jsonEncode([for (final e in entries) e.toJson()]);
-  await file.writeAsString(encoded, flush: true);
+  kaserNotifySshInjectorReload();
+}
+
+/// Asks the active Android VPN service to reload `kaser_ssh_injector.json` without restarting the tunnel.
+void kaserNotifySshInjectorReload() {
+  if (!Platform.isAndroid) return;
+  try {
+    unawaited(_kKaserSshSystemChannel.invokeMethod<void>('reload_ssh_injector').catchError((Object _) {}));
+  } catch (_) {}
 }
 
 /// Reads persisted SSH injector entries from the app-private working directory.

@@ -153,6 +153,14 @@ class MainActivity : FlutterFragmentActivity(), ServiceConnection.Callback {
                         }
                         result.success(opened)
                     }
+                    "reload_ssh_injector" -> {
+                        Thread {
+                            runCatching {
+                                com.hiddify.hiddify.bg.BoxService.reloadSshInjector()
+                            }
+                        }.start()
+                        result.success(null)
+                    }
                     else -> result.notImplemented()
                 }
             }

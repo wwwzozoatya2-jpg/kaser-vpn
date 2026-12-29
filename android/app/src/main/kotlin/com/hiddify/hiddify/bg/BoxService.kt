@@ -80,8 +80,22 @@ class BoxService(
         @Volatile
         private var activeWatchdog: TunnelWatchdog? = null
 
+        @Volatile
+        private var activeSshInjector: KaserSshInjector? = null
+
         fun pauseWatchdog(durationMs: Long = 20_000L) {
             activeWatchdog?.pauseFor(durationMs)
+        }
+
+        fun reloadSshInjector() {
+            val current = activeSshInjector
+            if (current == null) {
+                Log.i(TAG, "reloadSshInjector ignored: VPN service is not active")
+                return
+            }
+            val file = File(Settings.workingDir, "kaser_ssh_injector.json")
+            Log.i(TAG, "reloading ssh injector from ${file.name}")
+            current.startFromFile(file)
         }
 
         private var initializeOnce = false
@@ -333,8 +347,13 @@ class BoxService(
             }
             coroutineContext.ensureActive()
 
+            // Always bind local kaser-ssh injector listeners on VPN start (including normal
+            // in-app Connect where MainActivity passes EXTRA_START_CORE = false).
+            activeSshInjector = sshInjector
+            sshInjector.startFromFile(File(Settings.workingDir, "kaser_ssh_injector.json"))
+            coroutineContext.ensureActive()
+
             if (startCore) {
-                sshInjector.startFromFile(File(Settings.workingDir, "kaser_ssh_injector.json"))
                 Mobile.start("","")
                 coroutineContext.ensureActive()
             }
@@ -518,6 +537,7 @@ class BoxService(
         Settings.startedByUser = false
         unregisterBootNetworkCallback()
         stopWatchdog()
+        if (activeSshInjector === sshInjector) activeSshInjector = null
         sshInjector.stop()
         KaserLanProxy.stop(service, persistDisabled = true)
         withContext(Dispatchers.Main) {

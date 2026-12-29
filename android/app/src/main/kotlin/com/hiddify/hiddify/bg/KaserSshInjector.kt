@@ -61,8 +61,10 @@ class KaserSshInjector(private val protectSocket: (Socket) -> Unit) {
     @Volatile
     private var executor: ExecutorService? = null
 
+    @Synchronized
     fun startFromFile(file: File) {
         if (!file.exists()) {
+            Log.i(TAG, "ssh injector config not found (${file.name}); stopping any listeners")
             stop()
             return
         }
@@ -71,9 +73,16 @@ class KaserSshInjector(private val protectSocket: (Socket) -> Unit) {
             stop()
             return
         }
+        if (entries.isEmpty()) {
+            Log.w(TAG, "ssh injector config is empty (${file.name}); stopping any listeners")
+            stop()
+            return
+        }
+        Log.i(TAG, "loading ssh injector config (${entries.size} entries)")
         start(entries)
     }
 
+    @Synchronized
     fun start(entries: List<Entry>) {
         stop()
         if (entries.isEmpty()) return
@@ -95,6 +104,7 @@ class KaserSshInjector(private val protectSocket: (Socket) -> Unit) {
         }
     }
 
+    @Synchronized
     fun stop() {
         running = false
         for (server in servers) {
