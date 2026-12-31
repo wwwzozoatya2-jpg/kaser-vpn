@@ -28,6 +28,7 @@ import 'package:hiddify/core/router/go_router/go_router_notifier.dart';
 import 'package:hiddify/features/app_update/model/remote_version_entity.dart';
 import 'package:hiddify/features/common/qr_code_dialog.dart';
 import 'package:hiddify/features/common/qr_code_scanner_screen.dart';
+import 'package:hiddify/features/kaser/kaser_custom_ssh_sheet.dart';
 import 'package:hiddify/features/kaser/kaser_lan_proxy_sheet.dart';
 import 'package:hiddify/features/kaser/kaser_network_tools_sheet.dart';
 import 'package:hiddify/features/crash_report/widget/crash_report_dialog.dart';
@@ -136,6 +137,12 @@ class DialogNotifier extends _$DialogNotifier {
     final context = rootNavKey.currentContext;
     if (context == null) return;
     return await showKaserNetworkToolsSheet(context);
+  }
+
+  Future<void> showCustomSsh({String? initialServerKey}) async {
+    final context = rootNavKey.currentContext;
+    if (context == null) return;
+    return await showKaserCustomSshSheet(context, initialServerKey: initialServerKey);
   }
 
   Future<void> showOk(String title, String description) async {

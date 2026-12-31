@@ -1,9 +1,11 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hiddify/core/logger/logger_setup.dart';
 import 'package:hiddify/features/kaser/kaser_ssh.dart';
 import 'package:hiddify/features/profile/data/ssh_tls.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   group('kaserRenderSshPayload', () {
@@ -432,6 +434,219 @@ void main() {
       expect(masked, isNot(contains('PEM')));
       expect(masked, isNot(contains('CONNECT')));
       expect(masked, contains('[redacted]'));
+    });
+  });
+
+  group('Custom SSH overrides', () {
+    setUp(() {
+      SharedPreferences.setMockInitialValues({});
+    });
+
+    test('allow_custom defaults to true and parses explicit false variants', () {
+      final base = {'host': 'ssh.example.test', 'port': 22, 'user': 'u', 'pass': 'pw'};
+      expect(KaserSshEntry.fromJson(base, localPort: 18401)!.allowCustom, isTrue);
+      expect(KaserSshEntry.fromJson({...base, 'allow_custom': true}, localPort: 18401)!.allowCustom, isTrue);
+      expect(KaserSshEntry.fromJson({...base, 'allow_custom': false}, localPort: 18401)!.allowCustom, isFalse);
+      expect(KaserSshEntry.fromJson({...base, 'allow_custom': 'false'}, localPort: 18401)!.allowCustom, isFalse);
+      expect(KaserSshEntry.fromJson({...base, 'allow_custom': 0}, localPort: 18401)!.allowCustom, isFalse);
+      expect(KaserSshEntry.fromJson({...base, 'allow_custom': false}, localPort: 18401)!.toJson()['allow_custom'], isFalse);
+    });
+
+    test('KaserSshMode.fromWire maps ssl and ssl_payload aliases', () {
+      expect(KaserSshMode.fromWire('ssl'), KaserSshMode.tlsSni);
+      expect(KaserSshMode.fromWire('SSL'), KaserSshMode.tlsSni);
+      expect(KaserSshMode.fromWire('ssl_payload'), KaserSshMode.tlsPayload);
+      expect(KaserSshMode.fromWire('ssl-payload'), KaserSshMode.tlsPayload);
+      expect(KaserSshMode.fromWire('tls_sni'), KaserSshMode.tlsSni);
+      expect(KaserSshMode.fromWire('tls_payload'), KaserSshMode.tlsPayload);
+    });
+
+    test('kaserSshOverrideKey strips § numbering suffix and normalizes', () {
+      expect(kaserSshOverrideKey('DE SSH § 16'), 'de ssh');
+      expect(kaserSshOverrideKey('  DE SSH § 3  '), 'de ssh');
+      expect(kaserSshOverrideKey('My Server§12'), 'my server');
+      expect(kaserSshOverrideKey('DE SSH'), 'de ssh');
+    });
+
+    test('kaserApplySshOverride merges editable fields and keeps locked credentials intact', () {
+      const base = KaserSshEntry(
+        name: 'DE SSH',
+        host: 'secret.host.example',
+        port: 443,
+        user: 'secret_user',
+        pass: 'secret_pass',
+        privateKey: 'SECRET_PK',
+        privateKeyPassphrase: 'SECRET_PK_PASS',
+        mode: KaserSshMode.direct,
+        sni: 'old.sni.example',
+        alpn: ['h2'],
+        allowInsecure: false,
+        proxyHost: '198.51.100.1',
+        proxyPort: 8080,
+        proxyUser: 'pu',
+        proxyPass: 'pp',
+        payload: 'OLD',
+        localPort: 18401,
+      );
+      const ov = KaserSshOverride(
+        mode: KaserSshMode.tlsPayload,
+        proxyHost: ' 203.0.113.5 ',
+        proxyPort: 80,
+        payload: 'GET / HTTP/1.1[crlf]Host: [host][crlf][crlf]',
+        sni: ' cdn.example.net ',
+        allowInsecure: true,
+      );
+      final merged = kaserApplySshOverride(base, ov);
+      expect(merged.mode, KaserSshMode.tlsPayload);
+      expect(merged.proxyHost, '203.0.113.5');
+      expect(merged.proxyPort, 80);
+      expect(merged.payload, 'GET / HTTP/1.1[crlf]Host: [host][crlf][crlf]');
+      expect(merged.sni, 'cdn.example.net');
+      expect(merged.allowInsecure, isTrue);
+      // Locked fields strictly preserved
+      expect(merged.host, 'secret.host.example');
+      expect(merged.port, 443);
+      expect(merged.user, 'secret_user');
+      expect(merged.pass, 'secret_pass');
+      expect(merged.privateKey, 'SECRET_PK');
+      expect(merged.privateKeyPassphrase, 'SECRET_PK_PASS');
+      expect(merged.proxyUser, 'pu');
+      expect(merged.proxyPass, 'pp');
+      expect(merged.alpn, ['h2']);
+      expect(merged.localPort, 18401);
+      expect(merged.name, 'DE SSH');
+    });
+
+    test('kaserApplySshOverride refuses override when allowCustom is false', () {
+      const locked = KaserSshEntry(
+        name: 'Locked SSH',
+        host: 'secret.host.example',
+        port: 22,
+        user: 'u',
+        pass: 'p',
+        mode: KaserSshMode.direct,
+        localPort: 18402,
+        allowCustom: false,
+      );
+      const ov = KaserSshOverride(
+        mode: KaserSshMode.proxyPayload,
+        proxyHost: '203.0.113.9',
+        proxyPort: 8080,
+        payload: 'NEW',
+      );
+      final merged = kaserApplySshOverride(locked, ov);
+      expect(merged.mode, KaserSshMode.direct);
+      expect(merged.proxyHost, isEmpty);
+      expect(merged.payload, isEmpty);
+    });
+
+    test('KaserSshCustomView json and toString never expose server secrets', () {
+      const view = KaserSshCustomView(
+        key: 'de ssh',
+        name: 'DE SSH',
+        allowCustom: true,
+        hasCustomOverride: true,
+        mode: KaserSshMode.tlsSni,
+        proxyHost: '',
+        proxyPort: 0,
+        payload: 'SECRET_PAYLOAD',
+        sni: 'cdn.example.net',
+        localPort: 18401,
+      );
+      final json = view.toJson();
+      expect(json.containsKey('host'), isFalse);
+      expect(json.containsKey('port'), isFalse);
+      expect(json.containsKey('user'), isFalse);
+      expect(json.containsKey('pass'), isFalse);
+      expect(json.containsKey('private_key'), isFalse);
+      expect(json.containsKey('private_key_passphrase'), isFalse);
+      expect(json.containsKey('proxy_user'), isFalse);
+      expect(json.containsKey('proxy_pass'), isFalse);
+      final str = view.toString();
+      expect(str, isNot(contains('cdn.example.net')));
+      expect(str, isNot(contains('SECRET_PAYLOAD')));
+    });
+
+    test('override persists across /sub refresh and reset restores original panel settings', () async {
+      final tmp = await Directory.systemTemp.createTemp('kaser_ssh_custom_test_');
+      try {
+        const panel1 = KaserSshEntry(
+          name: 'DE SSH',
+          host: 'panel.host.example',
+          port: 443,
+          user: 'u1',
+          pass: 'p1',
+          mode: KaserSshMode.proxyPayload,
+          proxyHost: '198.51.100.1',
+          proxyPort: 8080,
+          proxyUser: 'pu',
+          proxyPass: 'pp',
+          payload: 'PANEL_PAYLOAD_1',
+          localPort: 18401,
+        );
+        await kaserSaveSshStore(tmp.path, [panel1]);
+
+        await kaserSaveSshOverride(
+          tmp.path,
+          'DE SSH § 16',
+          const KaserSshOverride(
+            mode: KaserSshMode.tlsPayload,
+            sni: 'custom.sni.example',
+            payload: 'CUSTOM_PAYLOAD',
+          ),
+        );
+
+        var loaded = kaserLoadSshStoreSync(tmp.path);
+        expect(loaded.single.mode, KaserSshMode.tlsPayload);
+        expect(loaded.single.sni, 'custom.sni.example');
+        expect(loaded.single.payload, 'CUSTOM_PAYLOAD');
+        expect(loaded.single.host, 'panel.host.example');
+        expect(loaded.single.pass, 'p1');
+
+        // Simulate /sub refresh with updated panel credentials & default payload.
+        const panel2 = KaserSshEntry(
+          name: 'DE SSH',
+          host: 'panel2.host.example',
+          port: 443,
+          user: 'u2',
+          pass: 'p2',
+          mode: KaserSshMode.proxyPayload,
+          proxyHost: '198.51.100.2',
+          proxyPort: 80,
+          proxyUser: 'pu2',
+          proxyPass: 'pp2',
+          payload: 'PANEL_PAYLOAD_2',
+          localPort: 18401,
+        );
+        await kaserSaveSshStore(tmp.path, [panel2]);
+
+        loaded = kaserLoadSshStoreSync(tmp.path);
+        expect(loaded.single.host, 'panel2.host.example');
+        expect(loaded.single.user, 'u2');
+        expect(loaded.single.pass, 'p2');
+        expect(loaded.single.mode, KaserSshMode.tlsPayload);
+        expect(loaded.single.sni, 'custom.sni.example');
+        expect(loaded.single.payload, 'CUSTOM_PAYLOAD');
+
+        var views = await kaserListCustomSshViews(tmp.path);
+        expect(views.single.hasCustomOverride, isTrue);
+        expect(views.single.key, 'de ssh');
+        expect(views.single.sni, 'custom.sni.example');
+
+        // Reset restores exact panel2 settings.
+        await kaserResetSshOverride(tmp.path, 'DE SSH');
+        loaded = kaserLoadSshStoreSync(tmp.path);
+        expect(loaded.single.mode, KaserSshMode.proxyPayload);
+        expect(loaded.single.proxyHost, '198.51.100.2');
+        expect(loaded.single.proxyPort, 80);
+        expect(loaded.single.payload, 'PANEL_PAYLOAD_2');
+        expect(loaded.single.sni, isEmpty);
+
+        views = await kaserListCustomSshViews(tmp.path);
+        expect(views.single.hasCustomOverride, isFalse);
+      } finally {
+        await tmp.delete(recursive: true);
+      }
     });
   });
 }

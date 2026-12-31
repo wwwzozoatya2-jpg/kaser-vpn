@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
+import 'package:hiddify/core/directories/directories_provider.dart';
 import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/core/preferences/preferences_provider.dart';
+import 'package:hiddify/core/theme/app_theme.dart';
 import 'package:hiddify/features/home/widget/kaser_config_groups.dart';
 import 'package:hiddify/features/home/widget/kaser_networks_list.dart';
+import 'package:hiddify/features/kaser/kaser_custom_ssh_sheet.dart';
 import 'package:hiddify/features/kaser/kaser_device.dart';
+import 'package:hiddify/features/kaser/kaser_ssh.dart';
 import 'package:hiddify/features/kaser/kaser_strings.dart';
 import 'package:hiddify/features/profile/data/profile_data_providers.dart';
 import 'package:hiddify/features/profile/notifier/active_profile_notifier.dart';
@@ -35,6 +39,23 @@ class KaserOfflineProxyList extends HookConsumerWidget {
     final tab = useState<String?>(null);
     final groups = useValueListenable(kaserGroups);
     final panelGroups = useValueListenable(kaserPanelGroups);
+    final customSshViews = useState<Map<String, KaserSshCustomView>>(const <String, KaserSshCustomView>{});
+    final isMounted = useIsMounted();
+    Future<void> refreshCustomSshViews() async {
+      try {
+        final dirs = await ref.read(appDirectoriesProvider.future);
+        final list = await kaserListCustomSshViews(dirs.workingDir.path);
+        if (!isMounted()) return;
+        customSshViews.value = <String, KaserSshCustomView>{
+          for (final v in list)
+            if (v.allowCustom) v.key: v,
+        };
+      } catch (_) {}
+    }
+    useEffect(() {
+      Future.microtask(refreshCustomSshViews);
+      return null;
+    }, [profileId, profileStamp]);
     useEffect(() {
       if (prefs != null) {
         Future.microtask(() {
@@ -98,6 +119,9 @@ class KaserOfflineProxyList extends HookConsumerWidget {
           final delay = delayOf[item.tag];
           final answers = delay != null && ConnectionConst.isValidDelay(delay);
           final flags = item.countries.isEmpty ? '' : '${item.countries.join(' ')} ';
+          final sshView =
+              customSshViews.value[kaserSshOverrideKey(item.tag)] ??
+              customSshViews.value[kaserSshOverrideKey(item.display)];
           return ListTile(
             leading: Icon(
               selected ? Icons.radio_button_checked : Icons.radio_button_off,
@@ -114,6 +138,21 @@ class KaserOfflineProxyList extends HookConsumerWidget {
                     style: theme.textTheme.labelMedium?.copyWith(
                       color: answers ? Colors.lightGreen : theme.colorScheme.error,
                     ),
+                  ),
+                if (sshView != null)
+                  IconButton(
+                    tooltip: 'تخصيص SSH',
+                    icon: Icon(
+                      Icons.tune_rounded,
+                      size: 20,
+                      color: sshView.hasCustomOverride
+                          ? KaserPalette.cyan
+                          : theme.colorScheme.onSurfaceVariant,
+                    ),
+                    onPressed: () async {
+                      await showKaserCustomSshSheet(context, initialServerKey: sshView.key);
+                      await refreshCustomSshViews();
+                    },
                   ),
                 IconButton(
                   icon: Icon(Icons.folder_open_rounded, size: 20, color: theme.colorScheme.onSurfaceVariant),

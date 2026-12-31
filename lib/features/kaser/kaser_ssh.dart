@@ -4,8 +4,12 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 const _kKaserSshSystemChannel = MethodChannel('kaser.vpn/system');
+
+/// SharedPreferences key storing per-server user SSH customization overrides.
+const kKaserSshOverridesPrefsKey = 'kaser_ssh_custom_overrides_v1';
 
 /// Supported SSH tunneling modes for `kaser-ssh://` entries.
 enum KaserSshMode {
@@ -20,6 +24,8 @@ enum KaserSshMode {
 
   static KaserSshMode fromWire(String? raw) {
     final normalized = (raw ?? 'direct').trim().toLowerCase().replaceAll('-', '_');
+    if (normalized == 'ssl') return KaserSshMode.tlsSni;
+    if (normalized == 'ssl_payload') return KaserSshMode.tlsPayload;
     return KaserSshMode.values.firstWhere(
       (m) => m.wireName == normalized,
       orElse: () => KaserSshMode.direct,
@@ -35,6 +41,121 @@ class KaserPayloadChunk {
   final int delayBeforeMs;
 
   List<int> get bytes => utf8.encode(data);
+}
+
+/// Returns a stable normalized server key for SSH override matching:
+/// strips any trailing ` § <digits>` numbering suffix, trims, and lowercases.
+String kaserSshOverrideKey(String tagOrName) {
+  final withoutSuffix = tagOrName.replaceFirst(RegExp(r'\s*§\s*\d+\s*$'), '');
+  return withoutSuffix.trim().toLowerCase();
+}
+
+/// Secret-safe view model exposed to the Custom SSH UI sheet.
+/// Never contains host, port, user, pass, privateKey, privateKeyPassphrase, proxyUser, or proxyPass.
+class KaserSshCustomView {
+  const KaserSshCustomView({
+    required this.key,
+    required this.name,
+    required this.allowCustom,
+    required this.hasCustomOverride,
+    required this.mode,
+    required this.proxyHost,
+    required this.proxyPort,
+    required this.payload,
+    required this.sni,
+    required this.localPort,
+  });
+
+  final String key;
+  final String name;
+  final bool allowCustom;
+  final bool hasCustomOverride;
+  final KaserSshMode mode;
+  final String proxyHost;
+  final int proxyPort;
+  final String payload;
+  final String sni;
+  final int localPort;
+
+  /// Safe description for logging — contains zero host/proxy/credential/payload info.
+  String toSanitizedSummary() =>
+      'KaserSshCustomView(mode=${mode.wireName}, allowCustom=$allowCustom, customized=$hasCustomOverride, localPort=$localPort)';
+
+  @override
+  String toString() => toSanitizedSummary();
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'key': key,
+    'name': name,
+    'allow_custom': allowCustom,
+    'has_custom_override': hasCustomOverride,
+    'mode': mode.wireName,
+    'proxy_host': proxyHost,
+    'proxy_port': proxyPort,
+    'payload': payload,
+    'sni': sni,
+    'local_port': localPort,
+  };
+}
+
+/// User-customized SSH connection parameters persisted in [SharedPreferences].
+/// Never stores or overrides locked server credentials (`host`, `port`, `user`, `pass`,
+/// `privateKey`, `privateKeyPassphrase`, `proxyUser`, `proxyPass`).
+class KaserSshOverride {
+  const KaserSshOverride({
+    required this.mode,
+    this.proxyHost = '',
+    this.proxyPort = 0,
+    this.payload = '',
+    this.sni = '',
+    this.allowInsecure,
+  });
+
+  final KaserSshMode mode;
+  final String proxyHost;
+  final int proxyPort;
+  final String payload;
+  final String sni;
+  final bool? allowInsecure;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'mode': mode.wireName,
+    'proxy_host': proxyHost.trim(),
+    'proxy_port': proxyPort,
+    'payload': payload,
+    'sni': sni.trim(),
+    if (allowInsecure != null) 'allow_insecure': allowInsecure,
+  };
+
+  static KaserSshOverride? fromJson(Map<String, dynamic> map) {
+    final modeRaw = map['mode']?.toString();
+    if (modeRaw == null || modeRaw.trim().isEmpty) return null;
+    final proxyHost = (map['proxy_host'] ?? map['proxyHost'] ?? '').toString().trim();
+    final proxyPort = _asInt(map['proxy_port'] ?? map['proxyPort']) ?? 0;
+    final payload = (map['payload'] ?? '').toString();
+    final sni = (map['sni'] ?? '').toString().trim();
+    final rawInsecure = map['allow_insecure'] ?? map['allowInsecure'];
+    final bool? allowInsecure = rawInsecure is bool ? rawInsecure : null;
+    return KaserSshOverride(
+      mode: KaserSshMode.fromWire(modeRaw),
+      proxyHost: proxyHost,
+      proxyPort: proxyPort,
+      payload: payload,
+      sni: sni,
+      allowInsecure: allowInsecure,
+    );
+  }
+}
+
+bool _parseAllowCustom(Object? raw) {
+  if (raw == null) return true;
+  if (raw is bool) return raw;
+  if (raw is num) return raw != 0;
+  if (raw is String) {
+    final normalized = raw.trim().toLowerCase();
+    if (normalized == 'false' || normalized == '0' || normalized == 'no') return false;
+  }
+  return true;
 }
 
 /// Decrypted `kaser-ssh` server configuration. Never pass [toJson] or fields to logs/UI.
@@ -57,6 +178,7 @@ class KaserSshEntry {
     this.proxyUser = '',
     this.proxyPass = '',
     this.payload = '',
+    this.allowCustom = true,
   });
 
   final String name;
@@ -76,6 +198,7 @@ class KaserSshEntry {
   final String proxyPass;
   final String payload;
   final int localPort;
+  final bool allowCustom;
 
   bool get usesPrivateKey => privateKey.trim().isNotEmpty;
 
@@ -101,6 +224,7 @@ class KaserSshEntry {
     'proxy_pass': proxyPass,
     'payload': payload,
     'local_port': localPort,
+    'allow_custom': allowCustom,
   };
 
   /// Generates the stub `ssh://` URI pointing at `127.0.0.1:<localPort>` so `sing-box`
@@ -160,6 +284,7 @@ class KaserSshEntry {
     final proxyPass = (map['proxy_pass'] ?? map['proxyPass'] ?? '').toString();
     final payload = (map['payload'] ?? '').toString();
     final parsedLocalPort = _asInt(map['local_port'] ?? map['localPort']) ?? localPort;
+    final allowCustom = _parseAllowCustom(map['allow_custom'] ?? map['allowCustom']);
 
     return KaserSshEntry(
       name: name,
@@ -179,6 +304,7 @@ class KaserSshEntry {
       proxyPass: proxyPass,
       payload: payload,
       localPort: parsedLocalPort,
+      allowCustom: allowCustom,
     );
   }
 }
@@ -460,34 +586,42 @@ Map<String, dynamic>? _decodeKaserSshLine(String line) {
   return (cleanConfig: outLines.join('\n'), sshEntries: entries);
 }
 
-/// Private file path storing decrypted SSH injector entries for Android `BoxService` & Desktop.
+/// Private file path storing merged (panel + user override) SSH injector entries for Android & Desktop.
 File kaserSshStoreFile(String workingDir) => File('$workingDir${Platform.pathSeparator}kaser_ssh_injector.json');
 
-/// Persists SSH injector entries to disk inside the app-private working directory,
-/// and notifies the running Android VPN service (if active) to reload listeners cleanly.
-Future<void> kaserSaveSshStore(String workingDir, List<KaserSshEntry> entries) async {
-  final file = kaserSshStoreFile(workingDir);
-  if (entries.isEmpty) {
-    if (await file.exists()) await file.delete();
-  } else {
-    await file.parent.create(recursive: true);
-    final encoded = jsonEncode([for (final e in entries) e.toJson()]);
-    await file.writeAsString(encoded, flush: true);
-  }
-  kaserNotifySshInjectorReload();
+/// Private file path storing raw un-overridden panel SSH injector entries.
+File kaserSshBaseStoreFile(String workingDir) =>
+    File('$workingDir${Platform.pathSeparator}kaser_ssh_injector_base.json');
+
+/// Pure merge function: applies [override] onto [base] ONLY when [base.allowCustom] is true
+/// and [override] is non-null. Always preserves locked server credentials and identity
+/// (`host`, `port`, `user`, `pass`, `privateKey`, `privateKeyPassphrase`, `proxyUser`,
+/// `proxyPass`, `alpn`, `localPort`, `name`, `allowCustom`).
+KaserSshEntry kaserApplySshOverride(KaserSshEntry base, KaserSshOverride? override) {
+  if (!base.allowCustom || override == null) return base;
+  return KaserSshEntry(
+    name: base.name,
+    host: base.host,
+    port: base.port,
+    user: base.user,
+    pass: base.pass,
+    privateKey: base.privateKey,
+    privateKeyPassphrase: base.privateKeyPassphrase,
+    mode: override.mode,
+    sni: override.sni.trim(),
+    alpn: base.alpn,
+    allowInsecure: override.allowInsecure ?? base.allowInsecure,
+    proxyHost: override.proxyHost.trim(),
+    proxyPort: override.proxyPort,
+    proxyUser: base.proxyUser,
+    proxyPass: base.proxyPass,
+    payload: override.payload,
+    localPort: base.localPort,
+    allowCustom: base.allowCustom,
+  );
 }
 
-/// Asks the active Android VPN service to reload `kaser_ssh_injector.json` without restarting the tunnel.
-void kaserNotifySshInjectorReload() {
-  if (!Platform.isAndroid) return;
-  try {
-    unawaited(_kKaserSshSystemChannel.invokeMethod<void>('reload_ssh_injector').catchError((Object _) {}));
-  } catch (_) {}
-}
-
-/// Reads persisted SSH injector entries from the app-private working directory.
-List<KaserSshEntry> kaserLoadSshStoreSync(String workingDir) {
-  final file = kaserSshStoreFile(workingDir);
+List<KaserSshEntry> _readSshEntriesFromFileSync(File file) {
   if (!file.existsSync()) return const [];
   try {
     final decoded = jsonDecode(file.readAsStringSync());
@@ -508,6 +642,167 @@ List<KaserSshEntry> kaserLoadSshStoreSync(String workingDir) {
     return const [];
   }
 }
+
+List<KaserSshEntry> _loadBaseEntriesForMergeSync(String workingDir) {
+  final baseFile = kaserSshBaseStoreFile(workingDir);
+  if (baseFile.existsSync()) {
+    return _readSshEntriesFromFileSync(baseFile);
+  }
+  // Upgrade fallback before the next /sub refresh creates kaser_ssh_injector_base.json.
+  return _readSshEntriesFromFileSync(kaserSshStoreFile(workingDir));
+}
+
+Future<void> _writeEntriesFile(File file, List<KaserSshEntry> entries) async {
+  if (entries.isEmpty) {
+    if (await file.exists()) await file.delete();
+    return;
+  }
+  await file.parent.create(recursive: true);
+  final encoded = jsonEncode([for (final e in entries) e.toJson()]);
+  await file.writeAsString(encoded, flush: true);
+}
+
+Future<void> _persistOverrides(Map<String, KaserSshOverride> overrides) async {
+  final prefs = await SharedPreferences.getInstance();
+  if (overrides.isEmpty) {
+    await prefs.remove(kKaserSshOverridesPrefsKey);
+  } else {
+    final map = <String, dynamic>{
+      for (final entry in overrides.entries) entry.key: entry.value.toJson(),
+    };
+    await prefs.setString(kKaserSshOverridesPrefsKey, jsonEncode(map));
+  }
+}
+
+List<KaserSshEntry> _mergeEntriesWithOverrides(
+  List<KaserSshEntry> baseEntries,
+  Map<String, KaserSshOverride> overrides,
+) {
+  return [
+    for (final base in baseEntries)
+      kaserApplySshOverride(base, overrides[kaserSshOverrideKey(base.name)]),
+  ];
+}
+
+/// Loads persisted per-server SSH customization overrides from [SharedPreferences].
+Future<Map<String, KaserSshOverride>> kaserLoadSshOverrides() async {
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(kKaserSshOverridesPrefsKey);
+    if (raw == null || raw.isEmpty) return {};
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map<String, dynamic>) return {};
+    final out = <String, KaserSshOverride>{};
+    for (final entry in decoded.entries) {
+      final value = entry.value;
+      if (value is! Map<String, dynamic>) continue;
+      final parsed = KaserSshOverride.fromJson(value);
+      final normalizedKey = kaserSshOverrideKey(entry.key);
+      if (parsed != null && normalizedKey.isNotEmpty) {
+        out[normalizedKey] = parsed;
+      }
+    }
+    return out;
+  } catch (_) {
+    return {};
+  }
+}
+
+/// Persists raw panel entries to `kaser_ssh_injector_base.json`, merges any saved user
+/// overrides into `kaser_ssh_injector.json`, and notifies the active Android VPN service
+/// to reload listeners cleanly. Never deletes saved user overrides on an empty panel save.
+Future<void> kaserSaveSshStore(String workingDir, List<KaserSshEntry> entries) async {
+  await _writeEntriesFile(kaserSshBaseStoreFile(workingDir), entries);
+  if (entries.isEmpty) {
+    await _writeEntriesFile(kaserSshStoreFile(workingDir), const []);
+  } else {
+    final overrides = await kaserLoadSshOverrides();
+    final merged = _mergeEntriesWithOverrides(entries, overrides);
+    await _writeEntriesFile(kaserSshStoreFile(workingDir), merged);
+  }
+  kaserNotifySshInjectorReload();
+}
+
+/// Saves a user customization override for [serverKey], re-merges over the base panel store,
+/// writes `kaser_ssh_injector.json`, and triggers Android reload.
+Future<void> kaserSaveSshOverride(
+  String workingDir,
+  String serverKey,
+  KaserSshOverride override,
+) async {
+  final key = kaserSshOverrideKey(serverKey);
+  if (key.isEmpty) return;
+
+  final baseFile = kaserSshBaseStoreFile(workingDir);
+  final baseEntries = _loadBaseEntriesForMergeSync(workingDir);
+  // Snapshot pre-override entries on upgraded installs so reset restores original panel settings.
+  if (!baseFile.existsSync() && baseEntries.isNotEmpty) {
+    await _writeEntriesFile(baseFile, baseEntries);
+  }
+
+  final overrides = await kaserLoadSshOverrides();
+  overrides[key] = override;
+  await _persistOverrides(overrides);
+
+  final merged = _mergeEntriesWithOverrides(baseEntries, overrides);
+  await _writeEntriesFile(kaserSshStoreFile(workingDir), merged);
+  kaserNotifySshInjectorReload();
+}
+
+/// Removes the user customization override for [serverKey], re-merges from the base panel store,
+/// writes `kaser_ssh_injector.json`, and triggers Android reload.
+Future<void> kaserResetSshOverride(String workingDir, String serverKey) async {
+  final key = kaserSshOverrideKey(serverKey);
+  final overrides = await kaserLoadSshOverrides();
+  overrides.remove(key);
+  await _persistOverrides(overrides);
+
+  final baseEntries = _loadBaseEntriesForMergeSync(workingDir);
+  final merged = _mergeEntriesWithOverrides(baseEntries, overrides);
+  await _writeEntriesFile(kaserSshStoreFile(workingDir), merged);
+  kaserNotifySshInjectorReload();
+}
+
+/// Returns secret-safe [KaserSshCustomView] entries combining base panel config and user overrides.
+Future<List<KaserSshCustomView>> kaserListCustomSshViews(String workingDir) async {
+  final baseEntries = _loadBaseEntriesForMergeSync(workingDir);
+  if (baseEntries.isEmpty) return const [];
+  final overrides = await kaserLoadSshOverrides();
+  final out = <KaserSshCustomView>[];
+  for (final base in baseEntries) {
+    final key = kaserSshOverrideKey(base.name);
+    final override = overrides[key];
+    final hasCustom = base.allowCustom && override != null;
+    final effective = kaserApplySshOverride(base, override);
+    out.add(
+      KaserSshCustomView(
+        key: key,
+        name: base.name,
+        allowCustom: base.allowCustom,
+        hasCustomOverride: hasCustom,
+        mode: effective.mode,
+        proxyHost: effective.proxyHost,
+        proxyPort: effective.proxyPort,
+        payload: effective.payload,
+        sni: effective.sni,
+        localPort: base.localPort,
+      ),
+    );
+  }
+  return out;
+}
+
+/// Asks the active Android VPN service to reload `kaser_ssh_injector.json` without restarting the tunnel.
+void kaserNotifySshInjectorReload() {
+  if (!Platform.isAndroid) return;
+  try {
+    unawaited(_kKaserSshSystemChannel.invokeMethod<void>('reload_ssh_injector').catchError((Object _) {}));
+  } catch (_) {}
+}
+
+/// Reads persisted (merged) SSH injector entries from the app-private working directory.
+List<KaserSshEntry> kaserLoadSshStoreSync(String workingDir) =>
+    _readSshEntriesFromFileSync(kaserSshStoreFile(workingDir));
 
 const _kEmptyListOrStringSshFields = <String>['host_key', 'host_key_algorithms'];
 const _kEmptyStringSshFields = <String>[

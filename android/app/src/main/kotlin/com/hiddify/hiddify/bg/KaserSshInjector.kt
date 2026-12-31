@@ -157,9 +157,10 @@ class KaserSshInjector(private val protectSocket: (Socket) -> Unit) {
     }
 
     private fun connectUpstream(entry: Entry): Socket {
+        val mode = normalizeMode(entry.mode)
         val useProxy = entry.proxyHost.isNotEmpty() &&
             entry.proxyPort > 0 &&
-            (entry.mode == "proxy_payload" || entry.mode == "tls_sni" || entry.mode == "tls_payload")
+            (mode == "proxy_payload" || mode == "tls_sni" || mode == "tls_payload")
         val dialHost = if (useProxy) entry.proxyHost else entry.host
         val dialPort = if (useProxy) entry.proxyPort else entry.port
 
@@ -169,7 +170,7 @@ class KaserSshInjector(private val protectSocket: (Socket) -> Unit) {
         protectSocket(tcp)
         tcp.connect(InetSocketAddress(dialHost, dialPort), CONNECT_TIMEOUT_MS)
 
-        return when (entry.mode) {
+        return when (mode) {
             "direct" -> {
                 tcp.soTimeout = 0
                 tcp
@@ -181,7 +182,7 @@ class KaserSshInjector(private val protectSocket: (Socket) -> Unit) {
                 BufferedSocket(tcp, input)
             }
             "tls_sni", "tls_payload" -> {
-                val sniHost = entry.sni.ifEmpty { entry.host }
+                val sniHost = entry.sni.trim().ifEmpty { entry.host }
                 val factory = buildSslSocketFactory(entry.allowInsecure)
                 val ssl = factory.createSocket(tcp, sniHost, dialPort, true) as SSLSocket
                 ssl.soTimeout = READ_TIMEOUT_MS
@@ -197,7 +198,7 @@ class KaserSshInjector(private val protectSocket: (Socket) -> Unit) {
                 }
                 ssl.sslParameters = params
                 ssl.startHandshake()
-                if (entry.mode == "tls_payload") {
+                if (mode == "tls_payload") {
                     val expectedResponses = sendPayload(ssl.getOutputStream(), entry)
                     val input = readHttpResponse(ssl.getInputStream(), expectedResponses)
                     ssl.soTimeout = 0
@@ -229,12 +230,13 @@ class KaserSshInjector(private val protectSocket: (Socket) -> Unit) {
     }
 
     private fun sendPayload(out: OutputStream, entry: Entry): Int {
+        val mode = normalizeMode(entry.mode)
         val chunks = renderPayload(
             rawTemplate = entry.payload,
             host = entry.host,
             port = entry.port,
-            proxyUser = if (entry.mode == "proxy_payload") entry.proxyUser else "",
-            proxyPass = if (entry.mode == "proxy_payload") entry.proxyPass else "",
+            proxyUser = if (mode == "proxy_payload") entry.proxyUser else "",
+            proxyPass = if (mode == "proxy_payload") entry.proxyPass else "",
         )
         val joined = StringBuilder()
         for (chunk in chunks) {
@@ -458,6 +460,15 @@ class KaserSshInjector(private val protectSocket: (Socket) -> Unit) {
         private val IP_LITERAL_REGEX = Pattern.compile("^(?:(?:\\d{1,3}\\.){3}\\d{1,3}|[0-9a-fA-F:]+)$")
         private val SEC_RANDOM = SecureRandom()
 
+        internal fun normalizeMode(raw: String?): String {
+            val norm = raw.orEmpty().trim().lowercase().replace('-', '_')
+            return when (norm) {
+                "ssl" -> "tls_sni"
+                "ssl_payload" -> "tls_payload"
+                else -> norm.ifEmpty { "direct" }
+            }
+        }
+
         private fun sanitizeErrorMessage(e: Throwable): String {
             if (e.javaClass != java.io.IOException::class.java) return ""
             val msg = e.message ?: return ""
@@ -610,7 +621,7 @@ class KaserSshInjector(private val protectSocket: (Socket) -> Unit) {
                     Entry(
                         host = host,
                         port = port,
-                        mode = o.optString("mode", "direct").trim().lowercase(),
+                        mode = normalizeMode(o.optString("mode", "direct")),
                         sni = o.optString("sni").trim(),
                         alpn = alpn,
                         allowInsecure = o.optBoolean("allow_insecure", false),

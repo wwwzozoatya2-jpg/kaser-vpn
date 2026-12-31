@@ -42,6 +42,13 @@ class KaserSshInjector {
     _running = _servers.isNotEmpty;
   }
 
+  /// Reloads merged SSH entries from [workingDir] if the Desktop injector is currently running.
+  Future<void> reloadFromStore(String workingDir) async {
+    if (!isRunning) return;
+    final entries = kaserLoadSshStoreSync(workingDir);
+    await start(entries);
+  }
+
   Future<void> stop() async {
     _running = false;
     final servers = List<ServerSocket>.from(_servers);
@@ -187,7 +194,8 @@ class KaserSshInjector {
 
       case KaserSshMode.tlsSni:
       case KaserSshMode.tlsPayload:
-        final sni = entry.sni.isNotEmpty ? entry.sni : entry.host;
+        final trimmedSni = entry.sni.trim();
+        final sni = trimmedSni.isNotEmpty ? trimmedSni : entry.host;
         final tls = await SecureSocket.secure(
           tcp,
           host: sni,

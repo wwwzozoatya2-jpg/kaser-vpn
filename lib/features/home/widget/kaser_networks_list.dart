@@ -8,13 +8,16 @@ import 'package:dartx/dartx.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:gap/gap.dart';
+import 'package:hiddify/core/directories/directories_provider.dart';
 import 'package:hiddify/core/model/constants.dart';
 import 'package:hiddify/core/notification/in_app_notification_controller.dart';
 import 'package:hiddify/core/theme/app_theme.dart';
 import 'package:hiddify/core/preferences/preferences_provider.dart';
 import 'package:hiddify/features/connection/notifier/connection_notifier.dart';
 import 'package:hiddify/features/home/widget/kaser_config_groups.dart';
+import 'package:hiddify/features/kaser/kaser_custom_ssh_sheet.dart';
 import 'package:hiddify/features/kaser/kaser_device.dart';
+import 'package:hiddify/features/kaser/kaser_ssh.dart';
 import 'package:hiddify/hiddifycore/hiddify_core_service_provider.dart';
 import 'package:hiddify/features/kaser/kaser_strings.dart';
 import 'package:hiddify/features/profile/data/profile_data_providers.dart';
@@ -991,6 +994,23 @@ class KaserNetworkSheet extends HookConsumerWidget {
     final prefs = ref.watch(sharedPreferencesProvider).value;
     final groups = useValueListenable(kaserGroups);
     final panelGroups = useValueListenable(kaserPanelGroups);
+    final customSshViews = useState<Map<String, KaserSshCustomView>>(const <String, KaserSshCustomView>{});
+    final isMounted = useIsMounted();
+    Future<void> refreshCustomSshViews() async {
+      try {
+        final dirs = await ref.read(appDirectoriesProvider.future);
+        final list = await kaserListCustomSshViews(dirs.workingDir.path);
+        if (!isMounted()) return;
+        customSshViews.value = <String, KaserSshCustomView>{
+          for (final v in list)
+            if (v.allowCustom) v.key: v,
+        };
+      } catch (_) {}
+    }
+    useEffect(() {
+      Future.microtask(refreshCustomSshViews);
+      return null;
+    }, const []);
     useEffect(() {
       if (prefs != null) {
         Future.microtask(() {
@@ -1117,6 +1137,9 @@ class KaserNetworkSheet extends HookConsumerWidget {
                     selTag != null &&
                     (item.tag == selTag || _cleanTag(item.tag) == _cleanTag(selTag));
                 final delay = delayOf[item.tag];
+                final sshView =
+                    customSshViews.value[kaserSshOverrideKey(item.tag)] ??
+                    customSshViews.value[kaserSshOverrideKey(item.display)];
                 return InkWell(
                   onTap: () => onSelect(item),
                   onLongPress: () => kaserGroupsDialog(context, prefs, item.tag, item.display),
@@ -1165,6 +1188,23 @@ class KaserNetworkSheet extends HookConsumerWidget {
                             style: theme.textTheme.labelSmall?.copyWith(
                               color: theme.colorScheme.primary,
                               fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        if (sshView != null)
+                          InkWell(
+                            onTap: () async {
+                              await showKaserCustomSshSheet(context, initialServerKey: sshView.key);
+                              await refreshCustomSshViews();
+                            },
+                            child: Padding(
+                              padding: const EdgeInsets.all(6),
+                              child: Icon(
+                                Icons.tune_rounded,
+                                size: 18,
+                                color: sshView.hasCustomOverride
+                                    ? KaserPalette.cyan
+                                    : theme.colorScheme.onSurfaceVariant,
+                              ),
                             ),
                           ),
                         InkWell(

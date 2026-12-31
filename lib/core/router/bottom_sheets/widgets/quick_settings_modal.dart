@@ -64,6 +64,22 @@ class QuickSettingsModal extends HookConsumerWidget {
               },
             ),
             const Divider(height: 2, thickness: 2),
+            ListTile(
+              leading: const Icon(Icons.tune_rounded, color: KaserPalette.cyan),
+              title: const Text('تخصيص SSH'),
+              subtitle: const Text(
+                'تعديل الوضع والبروكسي والبايلود و SNI',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () {
+                final dialogs = ref.read(dialogNotifierProvider.notifier);
+                Navigator.of(context).pop();
+                dialogs.showCustomSsh();
+              },
+            ),
+            const Divider(height: 2, thickness: 2),
             // Kaser: the family protection level, one tap to change
             const FamilyProtectionTile(),
             const Divider(height: 2, thickness: 2),

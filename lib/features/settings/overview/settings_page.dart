@@ -162,6 +162,17 @@ class SettingsPage extends HookConsumerWidget {
                 trailing: const Icon(Icons.chevron_right_rounded),
                 onTap: () => ref.read(dialogNotifierProvider.notifier).showNetworkTools(),
               ),
+              ListTile(
+                leading: const Icon(Icons.tune_rounded, color: KaserPalette.cyan),
+                title: const Text('تخصيص SSH'),
+                subtitle: const Text(
+                  'تعديل الوضع والبروكسي والبايلود و SNI',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => ref.read(dialogNotifierProvider.notifier).showCustomSsh(),
+              ),
               SettingsSection(
                 title: t.pages.settings.general.title,
                 icon: Icons.layers_rounded,
