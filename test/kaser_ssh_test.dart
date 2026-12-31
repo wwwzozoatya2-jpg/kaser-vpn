@@ -48,6 +48,36 @@ void main() {
       expect(chunks[2].delayBeforeMs, 250);
       expect(chunks[2].data, 'TAIL\r\n\r\n');
     });
+
+    test('auto-injects RFC 6455 WS headers only on Upgrade: websocket blocks (single & double payload)', () {
+      const dbl =
+          'GET / HTTP/1.1[crlf]Host: decoy.example.test[crlf]Connection: Keep-Alive[crlf][crlf]'
+          'GET / HTTP/1.1[crlf]Host: ssh.example.test[crlf]Upgrade: websocket[crlf]Connection: Upgrade[crlf][crlf]';
+      final chunks = kaserRenderSshPayload(
+        dbl,
+        host: 'ssh.example.test',
+        port: 80,
+        wsKeyGen: () => 'dGhlIHNhbXBsZSBub25jZQ==',
+      );
+      final out = chunks.map((c) => c.data).join();
+      expect(kaserCountHttpRequests(out), 2);
+      expect(
+        out,
+        'GET / HTTP/1.1\r\nHost: decoy.example.test\r\nConnection: Keep-Alive\r\n\r\n'
+        'GET / HTTP/1.1\r\nHost: ssh.example.test\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n'
+        'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n',
+      );
+    });
+
+    test('does not duplicate existing Sec-WebSocket-Key or Sec-WebSocket-Version', () {
+      const raw =
+          'GET / HTTP/1.1[crlf]Host: h.test[crlf]Upgrade: websocket[crlf]'
+          'Sec-WebSocket-Key: CUSTOM==[crlf]Sec-WebSocket-Version: 13[crlf][crlf]';
+      final out = kaserRenderSshPayload(raw, host: 'h.test', port: 80, wsKeyGen: () => 'UNUSED==').single.data;
+      expect(RegExp('sec-websocket-key:', caseSensitive: false).allMatches(out).length, 1);
+      expect(RegExp('sec-websocket-version:', caseSensitive: false).allMatches(out).length, 1);
+      expect(out, contains('Sec-WebSocket-Key: CUSTOM=='));
+    });
   });
 
   group('kaserExtractSshEntries', () {
@@ -92,6 +122,20 @@ void main() {
       expect(outLines[2], contains('@127.0.0.1:18402#'));
       expect(result.cleanConfig, isNot(contains('ssh1.example.test')));
       expect(result.cleanConfig, isNot(contains('KEY_DATA')));
+    });
+
+    test('extracts extended ssh:// query-param URIs converting + to spaces', () {
+      const uri =
+          'ssh://u1:p1@ssh.example.test:80?mode=proxy_payload&proxy_host=198.51.100.1&proxy_port=80'
+          '&payload=GET+%2F+HTTP%2F1.1%5Bcrlf%5DHost%3A+ssh.example.test%5Bcrlf%5D%5Bcrlf%5D#My%20SSH';
+      final result = kaserExtractSshEntries(uri, basePort: 18401);
+      expect(result.sshEntries.length, 1);
+      final e = result.sshEntries.single;
+      expect(e.mode, KaserSshMode.proxyPayload);
+      expect(e.proxyHost, '198.51.100.1');
+      expect(e.proxyPort, 80);
+      expect(e.payload, 'GET / HTTP/1.1[crlf]Host: ssh.example.test[crlf][crlf]');
+      expect(e.name, 'My SSH');
     });
 
     test('toSingBoxOutbound emits password or private_key accurately', () {

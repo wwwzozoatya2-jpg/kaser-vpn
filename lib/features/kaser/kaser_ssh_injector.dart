@@ -75,45 +75,30 @@ class KaserSshInjector {
         // Attach a single listener for the full lifetime of the upstream socket so we never
         // double-listen on a single-subscription Dart Socket stream and never drop trailing SSH
         // banner bytes delivered in the same packet right after \r\n\r\n.
-        await _sendPayload(upstream, entry);
+        final expectedResponses = await _sendPayload(upstream, entry);
         final headersDone = Completer<void>();
         final done = Completer<void>();
-        final headerBuf = <int>[];
+        final parser = _HttpUpgradeParser(expectedResponses: expectedResponses);
         var parsingHeaders = true;
 
         u2c = upstream.listen(
           (data) {
             if (parsingHeaders) {
-              headerBuf.addAll(data);
-              if (headerBuf.length > 16384) {
-                if (!headersDone.isCompleted) {
-                  headersDone.completeError(const FormatException('HTTP response header too large'));
-                }
-                if (!done.isCompleted) done.complete();
-                return;
-              }
-              final headerEnd = _indexOfHeaderEnd(headerBuf);
-              if (headerEnd >= 0) {
-                final firstLineEnd = headerBuf.indexOf(0x0A);
-                final statusLine = String.fromCharCodes(
-                  headerBuf.sublist(0, firstLineEnd >= 0 ? firstLineEnd : headerEnd),
-                ).trim();
-                final ok = RegExp(r'^HTTP/\d\.\d\s+(1\d\d|2\d\d)\b').hasMatch(statusLine);
-                if (!ok) {
-                  if (!headersDone.isCompleted) {
-                    headersDone.completeError(const HandshakeException('Upstream proxy rejected payload'));
+              try {
+                final finished = parser.feed(data);
+                if (finished) {
+                  parsingHeaders = false;
+                  final leftover = parser.takeLeftover();
+                  if (leftover.isNotEmpty) {
+                    try {
+                      client.add(leftover);
+                    } catch (_) {}
                   }
-                  if (!done.isCompleted) done.complete();
-                  return;
+                  if (!headersDone.isCompleted) headersDone.complete();
                 }
-                parsingHeaders = false;
-                if (headerEnd < headerBuf.length) {
-                  try {
-                    client.add(headerBuf.sublist(headerEnd));
-                  } catch (_) {}
-                }
-                headerBuf.clear();
-                if (!headersDone.isCompleted) headersDone.complete();
+              } catch (err) {
+                if (!headersDone.isCompleted) headersDone.completeError(err);
+                if (!done.isCompleted) done.complete();
               }
               return;
             }
@@ -213,7 +198,7 @@ class KaserSshInjector {
     }
   }
 
-  Future<void> _sendPayload(Socket socket, KaserSshEntry entry) async {
+  Future<int> _sendPayload(Socket socket, KaserSshEntry entry) async {
     final chunks = kaserRenderSshPayload(
       entry.payload,
       host: entry.host,
@@ -221,22 +206,16 @@ class KaserSshInjector {
       proxyUser: entry.mode == KaserSshMode.proxyPayload ? entry.proxyUser : '',
       proxyPass: entry.mode == KaserSshMode.proxyPayload ? entry.proxyPass : '',
     );
+    final joined = StringBuffer();
     for (final chunk in chunks) {
+      joined.write(chunk.data);
       if (chunk.delayBeforeMs > 0) {
         await Future<void>.delayed(Duration(milliseconds: chunk.delayBeforeMs));
       }
       socket.add(chunk.bytes);
       await socket.flush();
     }
-  }
-
-  int _indexOfHeaderEnd(List<int> buf) {
-    for (var i = 0; i <= buf.length - 4; i++) {
-      if (buf[i] == 0x0D && buf[i + 1] == 0x0A && buf[i + 2] == 0x0D && buf[i + 3] == 0x0A) {
-        return i + 4;
-      }
-    }
-    return -1;
+    return kaserCountHttpRequests(joined.toString());
   }
 
   Future<void> _relay(Socket client, Socket upstream) async {
@@ -278,5 +257,174 @@ class KaserSshInjector {
     await done.future;
     await c2u.cancel();
     await u2c.cancel();
+  }
+}
+
+enum _HttpParsePhase { header, fixedBody, chunkSize, chunkData, chunkCrlf, chunkTrailer }
+
+/// Parses one or more HTTP responses (single & double payloads, `100 Continue`, and intermediate
+/// `3xx`/`2xx` responses with `Transfer-Encoding: chunked` or `Content-Length` bodies) without
+/// losing any trailing SSH banner bytes delivered in the same TCP packet.
+class _HttpUpgradeParser {
+  _HttpUpgradeParser({required this.expectedResponses});
+
+  static const _maxHeaderBytes = 16384;
+  static const _maxDrainBytes = 1048576;
+  static final _codeRx = RegExp(r'^HTTP/\d\.\d\s+(\d{3})\b');
+
+  final int expectedResponses;
+  final List<int> _buf = [];
+  _HttpParsePhase _phase = _HttpParsePhase.header;
+  int _nonContinueRead = 0;
+  int _remaining = 0;
+  int _drained = 0;
+
+  bool feed(List<int> data) {
+    _buf.addAll(data);
+    final maxHeaders = (expectedResponses < 1 ? 1 : expectedResponses) + 3;
+
+    while (true) {
+      switch (_phase) {
+        case _HttpParsePhase.header:
+          if (_nonContinueRead > 0 && _buf.length >= 4) {
+            if (_buf[0] == 0x53 && _buf[1] == 0x53 && _buf[2] == 0x48 && _buf[3] == 0x2D) {
+              // Already received raw `SSH-` banner after an intermediate 200 response.
+              return true;
+            }
+          }
+          final headerEnd = _indexOfHeaderEnd(_buf);
+          if (headerEnd < 0) {
+            if (_buf.length > _maxHeaderBytes) {
+              throw const FormatException('HTTP response header too large');
+            }
+            return false;
+          }
+          final headerText = String.fromCharCodes(_buf.sublist(0, headerEnd));
+          _buf.removeRange(0, headerEnd);
+
+          final lines = headerText.split('\r\n');
+          final firstLine = lines.isNotEmpty ? lines.first.trim() : '';
+          final match = _codeRx.firstMatch(firstLine);
+          if (match == null) {
+            throw const FormatException('Invalid HTTP status line');
+          }
+          final statusCode = int.tryParse(match.group(1)!) ?? 0;
+
+          if (statusCode == 101) {
+            return true;
+          }
+          if (statusCode >= 100 && statusCode <= 199) {
+            continue;
+          }
+
+          _nonContinueRead++;
+          if (_nonContinueRead >= expectedResponses) {
+            if (statusCode >= 200 && statusCode <= 299) {
+              return true;
+            }
+            throw HandshakeException('Upstream proxy rejected payload (HTTP $statusCode)');
+          }
+          if (_nonContinueRead >= maxHeaders) {
+            throw const HandshakeException('Too many HTTP responses before tunnel upgrade');
+          }
+
+          var isChunked = false;
+          var contentLength = -1;
+          for (var i = 1; i < lines.length; i++) {
+            final line = lines[i];
+            final colon = line.indexOf(':');
+            if (colon <= 0) continue;
+            final key = line.substring(0, colon).trim().toLowerCase();
+            final val = line.substring(colon + 1).trim();
+            if (key == 'transfer-encoding' && val.toLowerCase().contains('chunked')) {
+              isChunked = true;
+            } else if (key == 'content-length') {
+              contentLength = int.tryParse(val) ?? -1;
+            }
+          }
+          if (isChunked) {
+            _drained = 0;
+            _phase = _HttpParsePhase.chunkSize;
+          } else if (contentLength > 0) {
+            _remaining = contentLength;
+            _phase = _HttpParsePhase.fixedBody;
+          }
+          // Otherwise no body: loop straight into reading the next response header.
+
+        case _HttpParsePhase.fixedBody:
+          if (_buf.isEmpty) return false;
+          final take = _buf.length < _remaining ? _buf.length : _remaining;
+          _buf.removeRange(0, take);
+          _remaining -= take;
+          if (_remaining == 0) {
+            _phase = _HttpParsePhase.header;
+          }
+
+        case _HttpParsePhase.chunkSize:
+          final nl = _buf.indexOf(0x0A);
+          if (nl < 0) {
+            if (_buf.length > 4096) throw const FormatException('HTTP chunk size line too long');
+            return false;
+          }
+          final lineEnd = nl > 0 && _buf[nl - 1] == 0x0D ? nl - 1 : nl;
+          final sizeLine = String.fromCharCodes(_buf.sublist(0, lineEnd)).trim();
+          _buf.removeRange(0, nl + 1);
+          final semi = sizeLine.indexOf(';');
+          final hex = (semi >= 0 ? sizeLine.substring(0, semi) : sizeLine).trim();
+          final chunkSize = int.tryParse(hex, radix: 16);
+          if (chunkSize == null || chunkSize < 0) {
+            throw const FormatException('Invalid chunked body size');
+          }
+          if (chunkSize == 0) {
+            _phase = _HttpParsePhase.chunkTrailer;
+          } else {
+            _remaining = chunkSize;
+            _phase = _HttpParsePhase.chunkData;
+          }
+
+        case _HttpParsePhase.chunkData:
+          if (_buf.isEmpty) return false;
+          final take = _buf.length < _remaining ? _buf.length : _remaining;
+          _buf.removeRange(0, take);
+          _remaining -= take;
+          _drained += take;
+          if (_drained > _maxDrainBytes) {
+            throw const FormatException('Intermediate HTTP body too large');
+          }
+          if (_remaining == 0) {
+            _phase = _HttpParsePhase.chunkCrlf;
+          }
+
+        case _HttpParsePhase.chunkCrlf:
+          final nl = _buf.indexOf(0x0A);
+          if (nl < 0) return false;
+          _buf.removeRange(0, nl + 1);
+          _phase = _HttpParsePhase.chunkSize;
+
+        case _HttpParsePhase.chunkTrailer:
+          final nl = _buf.indexOf(0x0A);
+          if (nl < 0) return false;
+          final lineEnd = nl > 0 && _buf[nl - 1] == 0x0D ? nl - 1 : nl;
+          _buf.removeRange(0, nl + 1);
+          if (lineEnd == 0) {
+            _phase = _HttpParsePhase.header;
+          }
+      }
+    }
+  }
+
+  List<int> takeLeftover() {
+    final out = List<int>.from(_buf);
+    _buf.clear();
+    return out;
+  }
+
+  static int _indexOfHeaderEnd(List<int> buf) {
+    for (var i = 0; i <= buf.length - 4; i++) {
+      if (buf[i] == 0x0D && buf[i + 1] == 0x0A && buf[i + 2] == 0x0D && buf[i + 3] == 0x0A) {
+        return i + 4;
+      }
+    }
+    return -1;
   }
 }

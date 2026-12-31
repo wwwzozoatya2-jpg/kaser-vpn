@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/services.dart';
 
@@ -192,10 +193,67 @@ int? _asInt(Object? v) {
 const kKaserDefaultUserAgent =
     'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
 
+final _kWsHeaderRng = Random.secure();
+
+String _generateWsKey() {
+  final bytes = List<int>.generate(16, (_) => _kWsHeaderRng.nextInt(256));
+  return base64Encode(bytes);
+}
+
+/// Ensures every HTTP request block that specifies `Upgrade: websocket` also includes
+/// RFC 6455 `Sec-WebSocket-Key` and `Sec-WebSocket-Version: 13`, matching NetMod behavior
+/// (Cloudflare rejects WS upgrades without those headers with `400 Bad request`).
+String _ensureWebSocketHeaders(String payload, {String Function()? wsKeyGen}) {
+  final gen = wsKeyGen ?? _generateWsKey;
+  final sepRx = RegExp(r'\r\n\r\n|\n\n');
+  final out = StringBuffer();
+  var cursor = 0;
+
+  String patchBlock(String block) {
+    final lower = block.toLowerCase();
+    final isWsUpgrade =
+        RegExp(r'(^|\r?\n)upgrade\s*:\s*websocket\b', caseSensitive: false).hasMatch(block);
+    if (!isWsUpgrade) return block;
+    final eol = block.contains('\r\n') ? '\r\n' : '\n';
+    var next = block;
+    if (!lower.contains('sec-websocket-key:')) {
+      next += '${eol}Sec-WebSocket-Key: ${gen()}';
+    }
+    if (!lower.contains('sec-websocket-version:')) {
+      next += '${eol}Sec-WebSocket-Version: 13';
+    }
+    return next;
+  }
+
+  for (final m in sepRx.allMatches(payload)) {
+    final block = payload.substring(cursor, m.start);
+    out.write(patchBlock(block));
+    out.write(m.group(0));
+    cursor = m.end;
+  }
+  final tail = payload.substring(cursor);
+  if (tail.isNotEmpty) {
+    out.write(patchBlock(tail));
+  }
+  return out.toString();
+}
+
+/// Counts how many HTTP request headers appear in a rendered payload (supports double payloads).
+int kaserCountHttpRequests(String renderedPayload) {
+  final cleaned = renderedPayload.replaceAll(RegExp(r'\[(delay_split|split)\]', caseSensitive: false), '');
+  final reqRx = RegExp(
+    r'(?:^|\r?\n\r?\n|\n\n)\s*(?:GET|POST|HEAD|PUT|DELETE|OPTIONS|PATCH|CONNECT|TRACE)\s+\S+\s+HTTP/\d\.\d',
+    caseSensitive: false,
+  );
+  final count = reqRx.allMatches(cleaned).length;
+  return count > 0 ? count : 1;
+}
+
 /// Renders HTTP Injector / NetMod style payload placeholders into sequential write chunks.
 ///
 /// Supports: `[crlf]`, `[lf]`, `[cr]`, `[host]`, `[port]`, `[host_port]`, `[protocol]`,
-/// `[split]`, `[delay_split]`, `[ua]`.
+/// `[split]`, `[delay_split]`, `[ua]`, double payloads, and auto-injects RFC 6455 WebSocket
+/// headers (`Sec-WebSocket-Key`, `Sec-WebSocket-Version: 13`) when `Upgrade: websocket` is used.
 List<KaserPayloadChunk> kaserRenderSshPayload(
   String rawTemplate, {
   required String host,
@@ -204,6 +262,7 @@ List<KaserPayloadChunk> kaserRenderSshPayload(
   String proxyPass = '',
   String userAgent = kKaserDefaultUserAgent,
   int delaySplitMs = 200,
+  String Function()? wsKeyGen,
 }) {
   var template = rawTemplate.isEmpty
       ? 'CONNECT [host_port] [protocol][crlf]Host: [host_port][crlf][crlf]'
@@ -223,6 +282,12 @@ List<KaserPayloadChunk> kaserRenderSshPayload(
   template = replaceToken(template, '[lf]', '\n');
   template = replaceToken(template, '[cr]', '\r');
 
+  // Ensure headers terminate properly if template doesn't already end with CRLF CRLF.
+  final hasSplit = RegExp(r'\[(delay_split|split)\]', caseSensitive: false).hasMatch(template);
+  if (!hasSplit && !template.endsWith('\r\n\r\n') && !template.endsWith('\n\n')) {
+    template = template.endsWith('\r\n') ? '$template\r\n' : '$template\r\n\r\n';
+  }
+
   // Inject Proxy-Authorization header when proxy credentials are provided and not already present.
   if (proxyUser.isNotEmpty && !template.toLowerCase().contains('proxy-authorization:')) {
     final basic = base64Encode(utf8.encode('$proxyUser:$proxyPass'));
@@ -238,11 +303,8 @@ List<KaserPayloadChunk> kaserRenderSshPayload(
     }
   }
 
-  // Ensure headers terminate properly if template doesn't already end with CRLF CRLF.
-  final hasSplit = RegExp(r'\[(delay_split|split)\]', caseSensitive: false).hasMatch(template);
-  if (!hasSplit && !template.endsWith('\r\n\r\n') && !template.endsWith('\n\n')) {
-    template = template.endsWith('\r\n') ? '$template\r\n' : '$template\r\n\r\n';
-  }
+  // Auto-inject RFC 6455 WebSocket headers on any `Upgrade: websocket` request block.
+  template = _ensureWebSocketHeaders(template, wsKeyGen: wsKeyGen);
 
   // Split into sequential write chunks honoring [split] and [delay_split].
   final splitRx = RegExp(r'\[(delay_split|split)\]', caseSensitive: false);
@@ -268,7 +330,28 @@ List<KaserPayloadChunk> kaserRenderSshPayload(
   return chunks;
 }
 
-/// Decodes a `kaser-ssh://` URI (base64url/base64 JSON or inline JSON) into a map.
+Map<String, String> _decodeQueryParams(String query) {
+  final params = <String, String>{};
+  for (final part in query.split('&')) {
+    if (part.isEmpty) continue;
+    final eq = part.indexOf('=');
+    final rawKey = eq >= 0 ? part.substring(0, eq) : part;
+    final rawVal = eq >= 0 ? part.substring(eq + 1) : '';
+    try {
+      final key = Uri.decodeQueryComponent(rawKey);
+      // decodeQueryComponent converts '+' to ' ' (application/x-www-form-urlencoded) and %XX to UTF-8.
+      final val = Uri.decodeQueryComponent(rawVal);
+      if (key.isNotEmpty) params[key] = val;
+    } catch (_) {
+      if (rawKey.isNotEmpty) params[rawKey] = rawVal.replaceAll('+', ' ');
+    }
+  }
+  return params;
+}
+
+/// Decodes a `kaser-ssh://` URI (base64url/base64 JSON or inline JSON), a structured JSON line,
+/// or an extended `ssh://user:pass@host:port?mode=proxy_payload&proxy_host=...&payload=...#name`
+/// URI (converting `+` to spaces inside query parameters).
 Map<String, dynamic>? _decodeKaserSshLine(String line) {
   final trimmed = line.trim();
   if (trimmed.toLowerCase().startsWith('kaser-ssh://')) {
@@ -284,6 +367,33 @@ Map<String, dynamic>? _decodeKaserSshLine(String line) {
     final jsonText = utf8.decode(base64Decode(b64));
     final decoded = jsonDecode(jsonText);
     return decoded is Map<String, dynamic> ? decoded : null;
+  }
+  if (trimmed.toLowerCase().startsWith('ssh://') && trimmed.contains('?')) {
+    final parsed = Uri.tryParse(trimmed);
+    if (parsed != null && parsed.hasQuery && parsed.host.isNotEmpty) {
+      final q = _decodeQueryParams(parsed.query);
+      final hasInjectorParams =
+          q.containsKey('mode') ||
+          q.containsKey('payload') ||
+          q.containsKey('proxy_host') ||
+          q.containsKey('proxyHost') ||
+          q.containsKey('sni');
+      if (hasInjectorParams) {
+        final ui = parsed.userInfo;
+        final colon = ui.indexOf(':');
+        final user = colon >= 0 ? Uri.decodeComponent(ui.substring(0, colon)) : Uri.decodeComponent(ui);
+        final pass = colon >= 0 ? Uri.decodeComponent(ui.substring(colon + 1)) : '';
+        final frag = parsed.fragment.isNotEmpty ? Uri.decodeComponent(parsed.fragment) : '';
+        return <String, dynamic>{
+          ...q,
+          'host': parsed.host,
+          'port': parsed.hasPort ? parsed.port : 22,
+          if (user.isNotEmpty) 'user': user,
+          if (pass.isNotEmpty) 'pass': pass,
+          if (frag.isNotEmpty && !q.containsKey('name')) 'name': frag,
+        };
+      }
+    }
   }
   if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
     try {

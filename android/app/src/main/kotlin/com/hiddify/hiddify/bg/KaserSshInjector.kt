@@ -143,7 +143,8 @@ class KaserSshInjector(private val protectSocket: (Socket) -> Unit) {
             runCatching { t1.get() }
             runCatching { t2.get() }
         } catch (e: Exception) {
-            Log.d(TAG, "ssh tunnel closed (mode=${entry.mode}): ${e.javaClass.simpleName}")
+            val detail = e.message?.take(60) ?: ""
+            Log.w(TAG, "ssh tunnel failed (mode=${entry.mode}, localPort=${entry.localPort}): ${e.javaClass.simpleName}: $detail")
         } finally {
             activeSockets.remove(client)
             upstream?.let {
@@ -173,8 +174,8 @@ class KaserSshInjector(private val protectSocket: (Socket) -> Unit) {
                 tcp
             }
             "direct_payload", "proxy_payload" -> {
-                sendPayload(tcp.getOutputStream(), entry)
-                val input = readHttpResponse(tcp.getInputStream())
+                val expectedResponses = sendPayload(tcp.getOutputStream(), entry)
+                val input = readHttpResponse(tcp.getInputStream(), expectedResponses)
                 tcp.soTimeout = 0
                 BufferedSocket(tcp, input)
             }
@@ -196,8 +197,8 @@ class KaserSshInjector(private val protectSocket: (Socket) -> Unit) {
                 ssl.sslParameters = params
                 ssl.startHandshake()
                 if (entry.mode == "tls_payload") {
-                    sendPayload(ssl.getOutputStream(), entry)
-                    val input = readHttpResponse(ssl.getInputStream())
+                    val expectedResponses = sendPayload(ssl.getOutputStream(), entry)
+                    val input = readHttpResponse(ssl.getInputStream(), expectedResponses)
                     ssl.soTimeout = 0
                     BufferedSocket(ssl, input)
                 } else {
@@ -226,7 +227,7 @@ class KaserSshInjector(private val protectSocket: (Socket) -> Unit) {
         return ctx.socketFactory
     }
 
-    private fun sendPayload(out: OutputStream, entry: Entry) {
+    private fun sendPayload(out: OutputStream, entry: Entry): Int {
         val chunks = renderPayload(
             rawTemplate = entry.payload,
             host = entry.host,
@@ -234,18 +235,80 @@ class KaserSshInjector(private val protectSocket: (Socket) -> Unit) {
             proxyUser = if (entry.mode == "proxy_payload") entry.proxyUser else "",
             proxyPass = if (entry.mode == "proxy_payload") entry.proxyPass else "",
         )
+        val joined = StringBuilder()
         for (chunk in chunks) {
+            joined.append(chunk.data)
             if (chunk.delayBeforeMs > 0) {
                 Thread.sleep(chunk.delayBeforeMs)
             }
             out.write(chunk.data.toByteArray(Charsets.UTF_8))
             out.flush()
         }
+        return countHttpRequests(joined.toString())
     }
 
-    /** Reads HTTP status line + headers up to CRLF CRLF without discarding trailing SSH banner bytes. */
-    private fun readHttpResponse(rawIn: InputStream): BufferedInputStream {
+    /**
+     * Reads one or more HTTP responses (supporting single and double payloads, `100 Continue`,
+     * and intermediate `3xx`/`2xx` responses with `Transfer-Encoding: chunked` or `Content-Length`
+     * bodies) without discarding trailing SSH banner bytes delivered in the same TCP packet.
+     */
+    private fun readHttpResponse(rawIn: InputStream, expectedResponses: Int = 1): BufferedInputStream {
         val input = BufferedInputStream(rawIn, 8192)
+        val maxHeaders = (expectedResponses.coerceAtLeast(1) + 3).coerceAtMost(8)
+        var nonContinueRead = 0
+
+        while (nonContinueRead < maxHeaders) {
+            if (nonContinueRead > 0) {
+                // If the server already switched straight to SSH after an intermediate 200 OK
+                // without a second HTTP header, hand the stream straight to sing-box.
+                input.mark(8)
+                val peek = ByteArray(4)
+                val got = input.read(peek)
+                input.reset()
+                if (got == 4 &&
+                    peek[0] == 'S'.code.toByte() &&
+                    peek[1] == 'S'.code.toByte() &&
+                    peek[2] == 'H'.code.toByte() &&
+                    peek[3] == '-'.code.toByte()
+                ) {
+                    return input
+                }
+            }
+            val headerText = readHttpHeaderBlock(input)
+            val lines = headerText.split("\r\n")
+            val firstLine = lines.firstOrNull().orEmpty().trim()
+            val codeMatch = HTTP_CODE_REGEX.matcher(firstLine)
+            if (!codeMatch.find()) {
+                throw java.io.IOException("Invalid HTTP status line")
+            }
+            val statusCode = codeMatch.group(1)?.toIntOrNull() ?: 0
+
+            // 101 Switching Protocols immediately upgrades the stream to raw SSH.
+            if (statusCode == 101) {
+                return input
+            }
+            // 100 Continue (or other 1xx informational) precedes the real response.
+            if (statusCode in 100..199) {
+                continue
+            }
+
+            nonContinueRead++
+            val hasMoreExpected = nonContinueRead < expectedResponses
+            if (!hasMoreExpected) {
+                if (statusCode in 200..299) {
+                    return input
+                }
+                throw java.io.IOException("Proxy rejected payload (HTTP $statusCode)")
+            }
+
+            // Intermediate response in a double/multi payload: drain its body so the reader
+            // lands on the exact first byte of the next HTTP response header.
+            drainHttpBody(input, lines)
+        }
+        throw java.io.IOException("Too many HTTP responses before tunnel upgrade")
+    }
+
+    private fun readHttpHeaderBlock(input: BufferedInputStream): String {
         val headerBytes = ByteArrayOutputStream()
         var state = 0
         while (headerBytes.size() < 16384) {
@@ -263,11 +326,82 @@ class KaserSshInjector(private val protectSocket: (Socket) -> Unit) {
             if (state == 4) break
         }
         if (state != 4) throw java.io.IOException("Invalid HTTP response header")
-        val firstLine = headerBytes.toString(Charsets.ISO_8859_1.name()).lineSequence().firstOrNull().orEmpty().trim()
-        if (!HTTP_OK_REGEX.matcher(firstLine).find()) {
-            throw java.io.IOException("Proxy rejected payload")
+        return headerBytes.toString(Charsets.ISO_8859_1.name())
+    }
+
+    private fun drainHttpBody(input: BufferedInputStream, headerLines: List<String>) {
+        var isChunked = false
+        var contentLength = -1L
+        for (i in 1 until headerLines.size) {
+            val line = headerLines[i]
+            val colon = line.indexOf(':')
+            if (colon <= 0) continue
+            val key = line.substring(0, colon).trim().lowercase()
+            val value = line.substring(colon + 1).trim()
+            if (key == "transfer-encoding" && value.lowercase().contains("chunked")) {
+                isChunked = true
+            } else if (key == "content-length") {
+                contentLength = value.toLongOrNull() ?: -1L
+            }
         }
-        return input
+        if (isChunked) {
+            drainChunkedBody(input)
+        } else if (contentLength > 0) {
+            var remaining = contentLength
+            val buf = ByteArray(4096)
+            while (remaining > 0) {
+                val want = if (remaining > buf.size) buf.size else remaining.toInt()
+                val n = input.read(buf, 0, want)
+                if (n <= 0) throw java.io.IOException("Upstream closed mid-body")
+                remaining -= n
+            }
+        }
+    }
+
+    private fun drainChunkedBody(input: BufferedInputStream) {
+        var totalDrained = 0L
+        while (totalDrained < MAX_DRAIN_BYTES) {
+            val sizeLine = readAsciiLine(input).trim()
+            val semi = sizeLine.indexOf(';')
+            val hex = (if (semi >= 0) sizeLine.substring(0, semi) else sizeLine).trim()
+            val chunkSize = hex.toLongOrNull(16)
+                ?: throw java.io.IOException("Invalid chunked body size")
+            if (chunkSize == 0L) {
+                // Consume trailing headers/blank line ending in CRLF.
+                while (true) {
+                    val trailer = readAsciiLine(input)
+                    if (trailer.isEmpty()) break
+                }
+                return
+            }
+            var remaining = chunkSize
+            val buf = ByteArray(4096)
+            while (remaining > 0) {
+                val want = if (remaining > buf.size) buf.size else remaining.toInt()
+                val n = input.read(buf, 0, want)
+                if (n <= 0) throw java.io.IOException("Upstream closed mid-chunk")
+                remaining -= n
+                totalDrained += n
+            }
+            // Consume chunk-terminating CRLF.
+            readAsciiLine(input)
+        }
+        throw java.io.IOException("Intermediate HTTP body too large")
+    }
+
+    private fun readAsciiLine(input: BufferedInputStream): String {
+        val out = ByteArrayOutputStream()
+        while (out.size() < 4096) {
+            val b = input.read()
+            if (b == -1) throw java.io.IOException("Upstream closed reading HTTP line")
+            if (b == 0x0A) {
+                val bytes = out.toByteArray()
+                val len = if (bytes.isNotEmpty() && bytes[bytes.size - 1] == 0x0D.toByte()) bytes.size - 1 else bytes.size
+                return String(bytes, 0, len, Charsets.ISO_8859_1)
+            }
+            out.write(b)
+        }
+        throw java.io.IOException("HTTP line too long")
     }
 
     private fun pipe(input: InputStream, output: OutputStream) {
@@ -298,11 +432,71 @@ class KaserSshInjector(private val protectSocket: (Socket) -> Unit) {
         private const val CONNECT_TIMEOUT_MS = 15_000
         private const val READ_TIMEOUT_MS = 15_000
         private const val DELAY_SPLIT_MS = 200L
+        private const val MAX_DRAIN_BYTES = 1_048_576L
         private const val DEFAULT_UA =
             "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
-        private val HTTP_OK_REGEX = Pattern.compile("^HTTP/\\d\\.\\d\\s+(1\\d\\d|2\\d\\d)\\b")
+        private val HTTP_CODE_REGEX = Pattern.compile("^HTTP/\\d\\.\\d\\s+(\\d{3})\\b")
+        private val HTTP_REQ_REGEX = Pattern.compile(
+            "(?:^|\\r?\\n\\r?\\n|\\n\\n)\\s*(?:GET|POST|HEAD|PUT|DELETE|OPTIONS|PATCH|CONNECT|TRACE)\\s+\\S+\\s+HTTP/\\d\\.\\d",
+            Pattern.CASE_INSENSITIVE,
+        )
+        private val WS_UPGRADE_REGEX = Pattern.compile(
+            "(?:^|\\r?\\n)upgrade\\s*:\\s*websocket\\b",
+            Pattern.CASE_INSENSITIVE,
+        )
+        private val HEADER_SEP_REGEX = Pattern.compile("\\r\\n\\r\\n|\\n\\n")
         private val SPLIT_REGEX = Pattern.compile("\\[(delay_split|split)]", Pattern.CASE_INSENSITIVE)
         private val IP_LITERAL_REGEX = Pattern.compile("^(?:(?:\\d{1,3}\\.){3}\\d{1,3}|[0-9a-fA-F:]+)$")
+        private val SEC_RANDOM = SecureRandom()
+
+        private fun generateWsKey(): String {
+            val bytes = ByteArray(16)
+            SEC_RANDOM.nextBytes(bytes)
+            return Base64.encodeToString(bytes, Base64.NO_WRAP)
+        }
+
+        /**
+         * Ensures every HTTP request block containing `Upgrade: websocket` includes RFC 6455
+         * `Sec-WebSocket-Key` and `Sec-WebSocket-Version: 13` (required by Cloudflare and matches NetMod).
+         */
+        fun ensureWebSocketHeaders(payload: String, wsKeyGen: () -> String = ::generateWsKey): String {
+            val out = StringBuilder()
+            val matcher = HEADER_SEP_REGEX.matcher(payload)
+            var cursor = 0
+
+            fun patchBlock(block: String): String {
+                if (!WS_UPGRADE_REGEX.matcher(block).find()) return block
+                val lower = block.lowercase()
+                val eol = if (block.contains("\r\n")) "\r\n" else "\n"
+                val sb = StringBuilder(block)
+                if (!lower.contains("sec-websocket-key:")) {
+                    sb.append(eol).append("Sec-WebSocket-Key: ").append(wsKeyGen())
+                }
+                if (!lower.contains("sec-websocket-version:")) {
+                    sb.append(eol).append("Sec-WebSocket-Version: 13")
+                }
+                return sb.toString()
+            }
+
+            while (matcher.find()) {
+                out.append(patchBlock(payload.substring(cursor, matcher.start())))
+                out.append(matcher.group())
+                cursor = matcher.end()
+            }
+            val tail = payload.substring(cursor)
+            if (tail.isNotEmpty()) {
+                out.append(patchBlock(tail))
+            }
+            return out.toString()
+        }
+
+        fun countHttpRequests(renderedPayload: String): Int {
+            val cleaned = SPLIT_REGEX.matcher(renderedPayload).replaceAll("")
+            val matcher = HTTP_REQ_REGEX.matcher(cleaned)
+            var count = 0
+            while (matcher.find()) count++
+            return if (count > 0) count else 1
+        }
 
         fun renderPayload(
             rawTemplate: String,
@@ -328,6 +522,14 @@ class KaserSshInjector(private val protectSocket: (Socket) -> Unit) {
             rep("[lf]", "\n")
             rep("[cr]", "\r")
 
+            if (!tpl.contains("[split]", ignoreCase = true) &&
+                !tpl.contains("[delay_split]", ignoreCase = true) &&
+                !tpl.endsWith("\r\n\r\n") &&
+                !tpl.endsWith("\n\n")
+            ) {
+                tpl += if (tpl.endsWith("\r\n")) "\r\n" else "\r\n\r\n"
+            }
+
             if (proxyUser.isNotEmpty() && !tpl.lowercase().contains("proxy-authorization:")) {
                 val basic = Base64.encodeToString("$proxyUser:$proxyPass".toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
                 val authLine = "Proxy-Authorization: Basic $basic\r\n"
@@ -340,13 +542,7 @@ class KaserSshInjector(private val protectSocket: (Socket) -> Unit) {
                 }
             }
 
-            if (!tpl.contains("[split]", ignoreCase = true) &&
-                !tpl.contains("[delay_split]", ignoreCase = true) &&
-                !tpl.endsWith("\r\n\r\n") &&
-                !tpl.endsWith("\n\n")
-            ) {
-                tpl += if (tpl.endsWith("\r\n")) "\r\n" else "\r\n\r\n"
-            }
+            tpl = ensureWebSocketHeaders(tpl)
 
             val chunks = mutableListOf<PayloadChunk>()
             val matcher = SPLIT_REGEX.matcher(tpl)
