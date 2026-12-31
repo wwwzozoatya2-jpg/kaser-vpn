@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:hiddify/core/localization/translations.dart';
+import 'package:hiddify/core/router/dialog/dialog_notifier.dart';
+import 'package:hiddify/core/theme/app_theme.dart';
 import 'package:hiddify/features/chain/overview/chain_quick_settings.dart';
 import 'package:hiddify/features/chain/overview/chain_quick_toggles.dart';
 import 'package:hiddify/features/settings/data/config_option_repository.dart';
@@ -45,6 +47,22 @@ class QuickSettingsModal extends HookConsumerWidget {
             ),
             const Divider(height: 2, thickness: 2),
             const LanSharingPreferenceWidget(showLeading: false),
+            const Divider(height: 2, thickness: 2),
+            ListTile(
+              leading: const Icon(Icons.speed_rounded, color: KaserPalette.cyan),
+              title: const Text('أدوات الشبكة'),
+              subtitle: const Text(
+                'فحص عنوان الـ IP واختبار السرعة',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () {
+                final dialogs = ref.read(dialogNotifierProvider.notifier);
+                Navigator.of(context).pop();
+                dialogs.showNetworkTools();
+              },
+            ),
             const Divider(height: 2, thickness: 2),
             // Kaser: the family protection level, one tap to change
             const FamilyProtectionTile(),

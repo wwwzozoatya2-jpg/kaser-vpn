@@ -151,6 +151,17 @@ class SettingsPage extends HookConsumerWidget {
           // what sits behind it. Each group is one surface with hairlines between its rows.
           _SettingsGroup(
             children: [
+              ListTile(
+                leading: const Icon(Icons.speed_rounded, color: KaserPalette.cyan),
+                title: const Text('أدوات الشبكة'),
+                subtitle: const Text(
+                  'فحص عنوان الـ IP واختبار السرعة',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => ref.read(dialogNotifierProvider.notifier).showNetworkTools(),
+              ),
               SettingsSection(
                 title: t.pages.settings.general.title,
                 icon: Icons.layers_rounded,

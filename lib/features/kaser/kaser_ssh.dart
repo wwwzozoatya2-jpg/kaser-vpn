@@ -123,7 +123,7 @@ class KaserSshEntry {
     };
     if (usesPrivateKey) {
       out['private_key'] = privateKey;
-      if (privateKeyPassphrase.isNotEmpty) {
+      if (privateKeyPassphrase.trim().isNotEmpty) {
         out['private_key_passphrase'] = privateKeyPassphrase;
       }
     } else {
@@ -201,21 +201,37 @@ String _generateWsKey() {
 }
 
 /// Ensures every HTTP request block that specifies `Upgrade: websocket` also includes
-/// RFC 6455 `Sec-WebSocket-Key` and `Sec-WebSocket-Version: 13`, matching NetMod behavior
-/// (Cloudflare rejects WS upgrades without those headers with `400 Bad request`).
+/// `Connection: Upgrade` (appending `, Upgrade` to an existing `Connection:` header if it
+/// lacks the `upgrade` token) and RFC 6455 `Sec-WebSocket-Key` / `Sec-WebSocket-Version: 13`,
+/// matching NetMod behavior (Cloudflare rejects WS upgrades without those headers with `400`).
 String _ensureWebSocketHeaders(String payload, {String Function()? wsKeyGen}) {
   final gen = wsKeyGen ?? _generateWsKey;
   final sepRx = RegExp(r'\r\n\r\n|\n\n');
+  final wsUpgradeRx = RegExp(r'(^|\r?\n)upgrade\s*:\s*websocket\b', caseSensitive: false);
+  final connRx = RegExp(r'(^|\r?\n)(connection[ \t]*:[ \t]*)([^\r\n]*)', caseSensitive: false);
+  final upgradeTokenRx = RegExp(r'\bupgrade\b', caseSensitive: false);
   final out = StringBuffer();
   var cursor = 0;
 
   String patchBlock(String block) {
-    final lower = block.toLowerCase();
-    final isWsUpgrade =
-        RegExp(r'(^|\r?\n)upgrade\s*:\s*websocket\b', caseSensitive: false).hasMatch(block);
-    if (!isWsUpgrade) return block;
+    if (!wsUpgradeRx.hasMatch(block)) return block;
     final eol = block.contains('\r\n') ? '\r\n' : '\n';
     var next = block;
+    final connMatch = connRx.firstMatch(next);
+    if (connMatch == null) {
+      next += '${eol}Connection: Upgrade';
+    } else {
+      final currentVal = connMatch.group(3)!.trimRight();
+      if (!upgradeTokenRx.hasMatch(currentVal)) {
+        final newVal = currentVal.isEmpty ? 'Upgrade' : '$currentVal, Upgrade';
+        next = next.replaceRange(
+          connMatch.start,
+          connMatch.end,
+          '${connMatch.group(1)}${connMatch.group(2)}$newVal',
+        );
+      }
+    }
+    final lower = next.toLowerCase();
     if (!lower.contains('sec-websocket-key:')) {
       next += '${eol}Sec-WebSocket-Key: ${gen()}';
     }
@@ -493,9 +509,73 @@ List<KaserSshEntry> kaserLoadSshStoreSync(String workingDir) {
   }
 }
 
-/// Patches a parsed sing-box JSON config for `kaser-ssh` entries:
+const _kEmptyListOrStringSshFields = <String>['host_key', 'host_key_algorithms'];
+const _kEmptyStringSshFields = <String>[
+  'private_key',
+  'private_key_path',
+  'private_key_passphrase',
+  'client_version',
+];
+
+bool _stripEmptySshFields(Map<String, dynamic> ob) {
+  var changed = false;
+  for (final key in _kEmptyListOrStringSshFields) {
+    if (!ob.containsKey(key)) continue;
+    final val = ob[key];
+    if (val == null) {
+      ob.remove(key);
+      changed = true;
+    } else if (val is String) {
+      final trimmed = val.trim();
+      if (trimmed.isEmpty) {
+        ob.remove(key);
+        changed = true;
+      } else if (trimmed != val) {
+        ob[key] = trimmed;
+        changed = true;
+      }
+    } else if (val is List) {
+      final cleaned = <String>[];
+      var listChanged = false;
+      for (final item in val) {
+        if (item == null) {
+          listChanged = true;
+          continue;
+        }
+        final trimmed = item.toString().trim();
+        if (trimmed.isEmpty) {
+          listChanged = true;
+          continue;
+        }
+        if (item is! String || trimmed != item) {
+          listChanged = true;
+        }
+        cleaned.add(trimmed);
+      }
+      if (cleaned.isEmpty) {
+        ob.remove(key);
+        changed = true;
+      } else if (listChanged) {
+        ob[key] = cleaned;
+        changed = true;
+      }
+    }
+  }
+  for (final key in _kEmptyStringSshFields) {
+    if (!ob.containsKey(key)) continue;
+    final val = ob[key];
+    if (val == null || (val is String && val.trim().isEmpty)) {
+      ob.remove(key);
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+/// Patches a parsed sing-box JSON config for `ssh` / `kaser-ssh` entries:
 /// 1. Replaces placeholder `password` with `private_key` (and passphrase) on matching outbounds.
-/// 2. When [addDirectBypass] is true (Desktop), adds `route.rules` bypass entries for real SSH /
+/// 2. Strips empty optional SSH fields that break `sing-box 1.13.0` on all `ssh` outbounds.
+/// 3. When [addDirectBypass] is true (Desktop), adds `route.rules` bypass entries for real SSH /
 ///    proxy hosts & IPs so local injector sockets never loop back into TUN.
 /// Returns patched JSON string, or null when no changes are needed.
 String? kaserPatchSingBoxForSsh(
@@ -503,7 +583,6 @@ String? kaserPatchSingBoxForSsh(
   List<KaserSshEntry> entries, {
   bool addDirectBypass = false,
 }) {
-  if (entries.isEmpty) return null;
   final Object? decoded;
   try {
     decoded = jsonDecode(rawConfigJson);
@@ -519,23 +598,25 @@ String? kaserPatchSingBoxForSsh(
     for (final ob in outbounds) {
       if (ob is! Map<String, dynamic>) continue;
       if (ob['type'] != 'ssh') continue;
-      if (ob['server'] != '127.0.0.1') continue;
-      final port = _asInt(ob['server_port']);
-      if (port == null) continue;
-      final entry = byLocalPort[port];
-      if (entry == null) continue;
-      if (entry.usesPrivateKey) {
-        ob.remove('password');
-        ob['private_key'] = entry.privateKey;
-        if (entry.privateKeyPassphrase.isNotEmpty) {
-          ob['private_key_passphrase'] = entry.privateKeyPassphrase;
+      if (ob['server'] == '127.0.0.1') {
+        final port = _asInt(ob['server_port']);
+        final entry = port == null ? null : byLocalPort[port];
+        if (entry != null && entry.usesPrivateKey) {
+          ob.remove('password');
+          ob['private_key'] = entry.privateKey;
+          if (entry.privateKeyPassphrase.trim().isNotEmpty) {
+            ob['private_key_passphrase'] = entry.privateKeyPassphrase;
+          }
+          changed = true;
         }
+      }
+      if (_stripEmptySshFields(ob)) {
         changed = true;
       }
     }
   }
 
-  if (addDirectBypass) {
+  if (addDirectBypass && entries.isNotEmpty) {
     final ips = <String>{};
     final domains = <String>{};
     final ipv4Rx = RegExp(r'^(?:\d{1,3}\.){3}\d{1,3}$');

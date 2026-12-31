@@ -143,8 +143,9 @@ class KaserSshInjector(private val protectSocket: (Socket) -> Unit) {
             runCatching { t1.get() }
             runCatching { t2.get() }
         } catch (e: Exception) {
-            val detail = e.message?.take(60) ?: ""
-            Log.w(TAG, "ssh tunnel failed (mode=${entry.mode}, localPort=${entry.localPort}): ${e.javaClass.simpleName}: $detail")
+            val safeDetail = sanitizeErrorMessage(e)
+            val suffix = if (safeDetail.isNotEmpty()) ": $safeDetail" else ""
+            Log.w(TAG, "ssh tunnel failed (mode=${entry.mode}, localPort=${entry.localPort}): ${e.javaClass.simpleName}$suffix")
         } finally {
             activeSockets.remove(client)
             upstream?.let {
@@ -444,10 +445,24 @@ class KaserSshInjector(private val protectSocket: (Socket) -> Unit) {
             "(?:^|\\r?\\n)upgrade\\s*:\\s*websocket\\b",
             Pattern.CASE_INSENSITIVE,
         )
+        private val CONNECTION_HEADER_REGEX = Pattern.compile(
+            "(^|\\r?\\n)(connection[ \\t]*:[ \\t]*)([^\\r\\n]*)",
+            Pattern.CASE_INSENSITIVE,
+        )
+        private val UPGRADE_TOKEN_REGEX = Pattern.compile("\\bupgrade\\b", Pattern.CASE_INSENSITIVE)
+        private val SAFE_ERROR_MESSAGE_REGEX = Pattern.compile(
+            "^(?:Proxy rejected payload \\(HTTP \\d{3}\\)|Upstream closed before HTTP response|Upstream closed mid-body|Upstream closed mid-chunk|Upstream closed reading HTTP line|Invalid HTTP status line|Invalid HTTP response header|Too many HTTP responses before tunnel upgrade|Invalid chunked body size|Intermediate HTTP body too large|HTTP line too long)$",
+        )
         private val HEADER_SEP_REGEX = Pattern.compile("\\r\\n\\r\\n|\\n\\n")
         private val SPLIT_REGEX = Pattern.compile("\\[(delay_split|split)]", Pattern.CASE_INSENSITIVE)
         private val IP_LITERAL_REGEX = Pattern.compile("^(?:(?:\\d{1,3}\\.){3}\\d{1,3}|[0-9a-fA-F:]+)$")
         private val SEC_RANDOM = SecureRandom()
+
+        private fun sanitizeErrorMessage(e: Throwable): String {
+            if (e.javaClass != java.io.IOException::class.java) return ""
+            val msg = e.message ?: return ""
+            return if (SAFE_ERROR_MESSAGE_REGEX.matcher(msg).matches()) msg else ""
+        }
 
         private fun generateWsKey(): String {
             val bytes = ByteArray(16)
@@ -456,8 +471,10 @@ class KaserSshInjector(private val protectSocket: (Socket) -> Unit) {
         }
 
         /**
-         * Ensures every HTTP request block containing `Upgrade: websocket` includes RFC 6455
-         * `Sec-WebSocket-Key` and `Sec-WebSocket-Version: 13` (required by Cloudflare and matches NetMod).
+         * Ensures every HTTP request block containing `Upgrade: websocket` includes
+         * `Connection: Upgrade` (appending `, Upgrade` to an existing `Connection:` header if it
+         * lacks the `upgrade` token) and RFC 6455 `Sec-WebSocket-Key` / `Sec-WebSocket-Version: 13`
+         * (required by Cloudflare and matches NetMod).
          */
         fun ensureWebSocketHeaders(payload: String, wsKeyGen: () -> String = ::generateWsKey): String {
             val out = StringBuilder()
@@ -466,9 +483,24 @@ class KaserSshInjector(private val protectSocket: (Socket) -> Unit) {
 
             fun patchBlock(block: String): String {
                 if (!WS_UPGRADE_REGEX.matcher(block).find()) return block
-                val lower = block.lowercase()
                 val eol = if (block.contains("\r\n")) "\r\n" else "\n"
-                val sb = StringBuilder(block)
+                var patched = block
+                val connMatcher = CONNECTION_HEADER_REGEX.matcher(patched)
+                if (!connMatcher.find()) {
+                    patched += "${eol}Connection: Upgrade"
+                } else {
+                    val currentVal = connMatcher.group(3).orEmpty().trimEnd()
+                    if (!UPGRADE_TOKEN_REGEX.matcher(currentVal).find()) {
+                        val newVal = if (currentVal.isEmpty()) "Upgrade" else "$currentVal, Upgrade"
+                        patched = patched.substring(0, connMatcher.start()) +
+                            connMatcher.group(1).orEmpty() +
+                            connMatcher.group(2).orEmpty() +
+                            newVal +
+                            patched.substring(connMatcher.end())
+                    }
+                }
+                val lower = patched.lowercase()
+                val sb = StringBuilder(patched)
                 if (!lower.contains("sec-websocket-key:")) {
                     sb.append(eol).append("Sec-WebSocket-Key: ").append(wsKeyGen())
                 }
