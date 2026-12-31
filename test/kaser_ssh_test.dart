@@ -648,5 +648,172 @@ void main() {
         await tmp.delete(recursive: true);
       }
     });
+
+    test('ssl_port is parsed, serialized only when > 0, hidden from view, and kept locked', () {
+      final baseMap = {'host': 'ssh.example.test', 'port': 22, 'user': 'u', 'pass': 'pw'};
+      final withoutSsl = KaserSshEntry.fromJson(baseMap, localPort: 18401)!;
+      expect(withoutSsl.sslPort, 0);
+      expect(withoutSsl.toJson().containsKey('ssl_port'), isFalse);
+
+      final withInvalidSsl = KaserSshEntry.fromJson({...baseMap, 'ssl_port': 70000}, localPort: 18401)!;
+      expect(withInvalidSsl.sslPort, 0);
+      expect(withInvalidSsl.toJson().containsKey('ssl_port'), isFalse);
+
+      final withSsl = KaserSshEntry.fromJson({...baseMap, 'ssl_port': '444'}, localPort: 18401)!;
+      expect(withSsl.sslPort, 444);
+      expect(withSsl.toJson()['ssl_port'], 444);
+
+      final merged = kaserApplySshOverride(
+        withSsl,
+        const KaserSshOverride(mode: KaserSshMode.proxyTlsPayload, sni: 'cdn.example.net'),
+      );
+      expect(merged.sslPort, 444);
+
+      const view = KaserSshCustomView(
+        key: 'de ssh',
+        name: 'DE SSH',
+        allowCustom: true,
+        hasCustomOverride: false,
+        mode: KaserSshMode.tlsSni,
+        proxyHost: '',
+        proxyPort: 0,
+        payload: '',
+        sni: '',
+        localPort: 18401,
+      );
+      expect(view.toJson().containsKey('ssl_port'), isFalse);
+      expect(view.toJson().containsKey('sslPort'), isFalse);
+    });
+
+    test('proxy_tls_payload and proxy_ssl_payload wire aliases map accurately', () {
+      expect(KaserSshMode.fromWire('proxy_tls_payload'), KaserSshMode.proxyTlsPayload);
+      expect(KaserSshMode.fromWire('proxy_ssl_payload'), KaserSshMode.proxyTlsPayload);
+      expect(KaserSshMode.fromWire('proxy-ssl-payload'), KaserSshMode.proxyTlsPayload);
+      expect(KaserSshMode.proxyTlsPayload.wireName, 'proxy_tls_payload');
+    });
+
+    test('kaserModeFromFlags and kaserFlagsFromMode handle all 8 combinations', () {
+      expect(kaserModeFromFlags(useProxy: true, usePayload: true, useSni: true), KaserSshMode.proxyTlsPayload);
+      expect(kaserModeFromFlags(useProxy: true, usePayload: false, useSni: true), KaserSshMode.tlsSni);
+      expect(kaserModeFromFlags(useProxy: true, usePayload: true, useSni: false), KaserSshMode.proxyPayload);
+      expect(kaserModeFromFlags(useProxy: true, usePayload: false, useSni: false), KaserSshMode.proxyPayload);
+      expect(kaserModeFromFlags(useProxy: false, usePayload: true, useSni: true), KaserSshMode.tlsPayload);
+      expect(kaserModeFromFlags(useProxy: false, usePayload: false, useSni: true), KaserSshMode.tlsSni);
+      expect(kaserModeFromFlags(useProxy: false, usePayload: true, useSni: false), KaserSshMode.directPayload);
+      expect(kaserModeFromFlags(useProxy: false, usePayload: false, useSni: false), KaserSshMode.direct);
+
+      expect(
+        kaserFlagsFromMode(KaserSshMode.direct),
+        (useProxy: false, usePayload: false, useSni: false),
+      );
+      expect(
+        kaserFlagsFromMode(KaserSshMode.directPayload),
+        (useProxy: false, usePayload: true, useSni: false),
+      );
+      expect(
+        kaserFlagsFromMode(KaserSshMode.proxyPayload),
+        (useProxy: true, usePayload: true, useSni: false),
+      );
+      expect(
+        kaserFlagsFromMode(KaserSshMode.tlsSni, hasProxy: false),
+        (useProxy: false, usePayload: false, useSni: true),
+      );
+      expect(
+        kaserFlagsFromMode(KaserSshMode.tlsSni, hasProxy: true),
+        (useProxy: true, usePayload: false, useSni: true),
+      );
+      expect(
+        kaserFlagsFromMode(KaserSshMode.tlsPayload, hasProxy: false),
+        (useProxy: false, usePayload: true, useSni: true),
+      );
+      expect(
+        kaserFlagsFromMode(KaserSshMode.tlsPayload, hasProxy: true),
+        (useProxy: true, usePayload: true, useSni: true),
+      );
+      expect(
+        kaserFlagsFromMode(KaserSshMode.proxyTlsPayload),
+        (useProxy: true, usePayload: true, useSni: true),
+      );
+    });
+
+    test('kaserParseProxySpec parses host:port, auth with colons, IPv6, bare host, and empty', () {
+      expect(
+        kaserParseProxySpec('uwest.edu:80'),
+        (host: 'uwest.edu', port: 80, user: '', pass: ''),
+      );
+      expect(
+        kaserParseProxySpec('104.18.14.249:80@u:p:w'),
+        (host: '104.18.14.249', port: 80, user: 'u', pass: 'p:w'),
+      );
+      expect(
+        kaserParseProxySpec('[::1]:8080@u:p'),
+        (host: '::1', port: 8080, user: 'u', pass: 'p'),
+      );
+      expect(
+        kaserParseProxySpec('proxy.example.test'),
+        (host: 'proxy.example.test', port: 0, user: '', pass: ''),
+      );
+      expect(kaserParseProxySpec('   '), isNull);
+      expect(kaserParseProxySpec('uwest.edu:99999'), isNull);
+    });
+
+    test('UTF-8 Arabic Connection header preserves value and appends , Upgrade safely', () {
+      const raw =
+          'GET / HTTP/1.1[crlf]Host: [host][crlf]Connection: @مين[crlf]Upgrade: websocket[crlf][crlf]';
+      final chunk = kaserRenderSshPayload(
+        raw,
+        host: 'ssh.example.test',
+        port: 443,
+        wsKeyGen: () => 'ARKEY==',
+      ).single;
+      expect(
+        chunk.data,
+        'GET / HTTP/1.1\r\nHost: ssh.example.test\r\nConnection: @مين, Upgrade\r\n'
+        'Upgrade: websocket\r\nSec-WebSocket-Key: ARKEY==\r\nSec-WebSocket-Version: 13\r\n\r\n',
+      );
+      expect(utf8.decode(chunk.bytes), chunk.data);
+    });
+
+    test('custom SNI override in TLS mode auto-enables allowInsecure and keeps optional proxy auth', () {
+      const base = KaserSshEntry(
+        name: 'Dual SSH',
+        host: 'ssh.example.test',
+        port: 22,
+        sslPort: 444,
+        user: 'u',
+        pass: 'p',
+        mode: KaserSshMode.direct,
+        allowInsecure: false,
+        proxyUser: 'base_pu',
+        proxyPass: 'base_pp',
+        localPort: 18401,
+      );
+      const ovNoAuth = KaserSshOverride(
+        mode: KaserSshMode.proxyTlsPayload,
+        proxyHost: '198.51.100.5',
+        proxyPort: 80,
+        sni: 'cdn.example.net',
+        payload: 'GET / HTTP/1.1[crlf]Host: [host][crlf][crlf]',
+      );
+      final mergedNoAuth = kaserApplySshOverride(base, ovNoAuth);
+      expect(mergedNoAuth.allowInsecure, isTrue);
+      expect(mergedNoAuth.sslPort, 444);
+      expect(mergedNoAuth.proxyUser, 'base_pu');
+      expect(mergedNoAuth.proxyPass, 'base_pp');
+
+      const ovExplicitAuth = KaserSshOverride(
+        mode: KaserSshMode.proxyTlsPayload,
+        proxyHost: '198.51.100.5',
+        proxyPort: 80,
+        proxyUser: 'custom_pu',
+        proxyPass: 'custom_pp',
+        sni: 'cdn.example.net',
+        allowInsecure: false,
+      );
+      final mergedExplicit = kaserApplySshOverride(base, ovExplicitAuth);
+      expect(mergedExplicit.allowInsecure, isFalse);
+      expect(mergedExplicit.proxyUser, 'custom_pu');
+      expect(mergedExplicit.proxyPass, 'custom_pp');
+    });
   });
 }

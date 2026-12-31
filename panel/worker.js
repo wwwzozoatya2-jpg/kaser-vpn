@@ -832,17 +832,20 @@ const ADMIN_HTML = `<!DOCTYPE html>
         <label for="sshMode">وضع الاتصال (Mode)</label>
         <select id="sshMode" onchange="updateSshModeUI()">
           <option value="proxy_payload">proxy_payload — بروكسي + بايلود</option>
-          <option value="direct_payload">direct_payload — مباشر + بايلود</option>
-          <option value="tls_payload">tls_payload — TLS/SNI + بايلود</option>
-          <option value="tls_sni">tls_sni — TLS/SNI مباشر</option>
-          <option value="direct">direct — SSH مباشر</option>
+          <option value="proxy_tls_payload">proxy_tls_payload — بروكسي + بايلود + SNI</option>
+          <option value="ssl">ssl — SSL / SNI</option>
+          <option value="ssl_payload">ssl_payload — SSL + بايلود</option>
+          <option value="direct">direct — مباشر</option>
+          <option value="direct_payload" hidden>direct_payload — مباشر + بايلود</option>
         </select>
       </div>
     </div>
     <div class="field"><label for="sshGroup">المجموعة (اختياري)</label><input type="text" id="sshGroup" list="gl" placeholder="بدون مجموعة"></div>
-    <div class="ssh-grid-3">
-      <div class="field"><label for="sshHost">الهوست (Host) *</label><input type="text" id="sshHost" style="direction:ltr;text-align:left" placeholder="ssh.example.com" autocomplete="off"></div>
+    <div class="field" style="margin-top:-2px"><label class="ssh-check"><input type="checkbox" id="sshAllowCustom" checked><span>السماح بتخصيص الاتصال (Custom SSH)</span></label></div>
+    <div class="field"><label for="sshHost">الهوست (Host) *</label><input type="text" id="sshHost" style="direction:ltr;text-align:left" placeholder="ssh.example.com" autocomplete="off"></div>
+    <div class="ssh-grid">
       <div class="field"><label for="sshPort">البورت (Port) *</label><input type="number" id="sshPort" min="1" max="65535" value="22" style="direction:ltr;text-align:left"></div>
+      <div class="field"><label for="sshSslPort">بورت SSL / TLS (ssl_port — اختياري)</label><input type="number" id="sshSslPort" min="1" max="65535" placeholder="444 أو 443" style="direction:ltr;text-align:left"></div>
     </div>
     <div class="ssh-grid">
       <div class="field"><label for="sshUser">اسم المستخدم (Username) *</label><input type="text" id="sshUser" style="direction:ltr;text-align:left" autocomplete="off"></div>
@@ -860,7 +863,7 @@ const ADMIN_HTML = `<!DOCTYPE html>
       <div class="field" style="margin-bottom:0"><label for="sshPkPass">كلمة مرور المفتاح (اختياري)</label><input type="password" id="sshPkPass" style="direction:ltr;text-align:left" autocomplete="new-password"></div>
     </details>
     <div id="sshProxySection" class="ssh-sec">
-      <div class="ssh-sec-title"><span>إعدادات البروكسي (HTTP Proxy)</span><span id="sshProxyHint" style="color:var(--muted);font-weight:400;font-size:11px">مطلوب لوضع proxy_payload</span></div>
+      <div class="ssh-sec-title"><span>إعدادات البروكسي (HTTP Proxy)</span><span id="sshProxyHint" style="color:var(--muted);font-weight:400;font-size:11px">اختياري — يمكن للمستخدم إدخاله من التطبيق</span></div>
       <div class="ssh-grid-3">
         <div class="field"><label for="sshProxyHost">هوست البروكسي (proxy_host)</label><input type="text" id="sshProxyHost" style="direction:ltr;text-align:left" placeholder="proxy.example.com" autocomplete="off"></div>
         <div class="field"><label for="sshProxyPort">بورت البروكسي (proxy_port)</label><input type="number" id="sshProxyPort" min="1" max="65535" placeholder="8080" style="direction:ltr;text-align:left"></div>
@@ -1699,6 +1702,8 @@ function encodeKaserSsh(obj) {
   setTrim('name', obj.name);
   setTrim('host', obj.host);
   clean.port = parseInt(obj.port, 10) || 22;
+  const sp = parseInt(obj.ssl_port, 10) || 0;
+  if (sp > 0 && sp <= 65535) clean.ssl_port = sp;
   setStr('user', obj.user);
   if (obj.private_key && String(obj.private_key).trim()) {
     clean.private_key = String(obj.private_key);
@@ -1708,7 +1713,10 @@ function encodeKaserSsh(obj) {
   }
   const mode = String(obj.mode || 'direct').trim().toLowerCase();
   clean.mode = mode;
-  if (mode === 'proxy_payload' || mode === 'tls_sni' || mode === 'tls_payload') {
+  const rawAC = obj.allow_custom;
+  clean.allow_custom = (rawAC === false || rawAC === 0 || (typeof rawAC === 'string' && /^(false|0|no)$/i.test(rawAC.trim()))) ? false : true;
+  const isTls = mode === 'ssl' || mode === 'ssl_payload' || mode === 'proxy_tls_payload' || mode === 'tls_sni' || mode === 'tls_payload';
+  if (mode === 'proxy_payload' || isTls) {
     const ph = String(obj.proxy_host || '').trim();
     const pp = parseInt(obj.proxy_port, 10) || 0;
     if (ph) {
@@ -1718,7 +1726,7 @@ function encodeKaserSsh(obj) {
       setStr('proxy_pass', obj.proxy_pass);
     }
   }
-  if (mode === 'tls_sni' || mode === 'tls_payload') {
+  if (isTls) {
     setTrim('sni', obj.sni);
     if (Array.isArray(obj.alpn) && obj.alpn.length > 0) {
       const alpn = obj.alpn.map(function(x) { return String(x).trim(); }).filter(Boolean);
@@ -1726,7 +1734,7 @@ function encodeKaserSsh(obj) {
     }
     if (obj.allow_insecure === true) clean.allow_insecure = true;
   }
-  if (mode === 'direct_payload' || mode === 'proxy_payload' || mode === 'tls_payload') {
+  if (mode === 'direct_payload' || mode === 'proxy_payload' || mode === 'ssl_payload' || mode === 'proxy_tls_payload' || mode === 'tls_payload') {
     setStr('payload', obj.payload);
   }
   const b64url = b64EncodeUtf8(JSON.stringify(clean)).replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/, '');
@@ -1735,14 +1743,14 @@ function encodeKaserSsh(obj) {
 
 function updateSshModeUI() {
   const mode = document.getElementById('sshMode').value;
-  const showProxy = mode === 'proxy_payload' || mode === 'tls_sni' || mode === 'tls_payload';
-  const showTls = mode === 'tls_sni' || mode === 'tls_payload';
-  const showPayload = mode === 'proxy_payload' || mode === 'direct_payload' || mode === 'tls_payload';
+  const showTls = mode === 'ssl' || mode === 'ssl_payload' || mode === 'proxy_tls_payload' || mode === 'tls_sni' || mode === 'tls_payload';
+  const showProxy = mode === 'proxy_payload' || showTls;
+  const showPayload = mode === 'proxy_payload' || mode === 'proxy_tls_payload' || mode === 'ssl_payload' || mode === 'tls_payload' || mode === 'direct_payload';
   document.getElementById('sshProxySection').classList.toggle('hidden', !showProxy);
   document.getElementById('sshTlsSection').classList.toggle('hidden', !showTls);
   document.getElementById('sshPayloadSection').classList.toggle('hidden', !showPayload);
   const ph = document.getElementById('sshProxyHint');
-  if (ph) ph.textContent = mode === 'proxy_payload' ? 'مطلوب لهذا الوضع' : 'اختياري (اتصال عبر بروكسي ثم TLS)';
+  if (ph) ph.textContent = 'اختياري — يمكن للمستخدم إدخاله من التطبيق';
 }
 
 function toggleSshPass() {
@@ -1773,12 +1781,22 @@ function openSshModal(idx) {
   const obj = isEdit ? (decodeKaserSsh(stateConfigs[sshEditingIdx]) || {}) : {};
   const oldName = isEdit ? parseConfigMeta(stateConfigs[sshEditingIdx]).name : '';
   document.getElementById('sshName').value = obj.name || '';
-  const modeVal = ['direct','direct_payload','proxy_payload','tls_sni','tls_payload'].includes(String(obj.mode || '').toLowerCase())
-    ? String(obj.mode).toLowerCase() : 'proxy_payload';
-  document.getElementById('sshMode').value = modeVal;
+  const rawMode = String(obj.mode || '').trim().toLowerCase();
+  const modeMap = { tls_sni: 'ssl', tls_payload: 'ssl_payload', proxy_ssl_payload: 'proxy_tls_payload' };
+  const mappedMode = modeMap[rawMode] || rawMode;
+  const modeVal = ['direct','direct_payload','proxy_payload','proxy_tls_payload','ssl','ssl_payload'].includes(mappedMode) ? mappedMode : 'proxy_payload';
+  const modeSel = document.getElementById('sshMode');
+  const dpOpt = modeSel.querySelector('option[value="direct_payload"]');
+  if (dpOpt) dpOpt.hidden = (modeVal !== 'direct_payload');
+  modeSel.value = modeVal;
+  const rawAllowCustom = obj.allow_custom !== undefined ? obj.allow_custom : obj.allowCustom;
+  const allowCustomVal = (rawAllowCustom === false || rawAllowCustom === 0 || (typeof rawAllowCustom === 'string' && /^(false|0|no)$/i.test(rawAllowCustom.trim()))) ? false : true;
+  document.getElementById('sshAllowCustom').checked = isEdit ? allowCustomVal : true;
   document.getElementById('sshGroup').value = isEdit ? (stateGroups[oldName] || '') : (document.getElementById('addGroup').value.trim() || '');
   document.getElementById('sshHost').value = obj.host || '';
-  document.getElementById('sshPort').value = obj.port != null ? String(obj.port) : (modeVal.startsWith('tls') ? '443' : '22');
+  document.getElementById('sshPort').value = obj.port != null ? String(obj.port) : ((modeVal === 'ssl' || modeVal === 'ssl_payload') ? '443' : '22');
+  const rawSslPort = obj.ssl_port !== undefined ? obj.ssl_port : obj.sslPort;
+  document.getElementById('sshSslPort').value = (rawSslPort != null && rawSslPort !== '' && Number(rawSslPort) > 0) ? String(rawSslPort) : '';
   document.getElementById('sshUser').value = obj.user || '';
   document.getElementById('sshPass').value = obj.pass || obj.password || '';
   const pk = obj.private_key || obj.privateKey || '';
@@ -1811,6 +1829,8 @@ async function saveSshModal() {
   const mode = document.getElementById('sshMode').value;
   const host = document.getElementById('sshHost').value.trim();
   const port = parseInt(document.getElementById('sshPort').value, 10);
+  const sslPortRaw = document.getElementById('sshSslPort').value.trim();
+  const sslPort = sslPortRaw ? Number(sslPortRaw) : 0;
   const user = document.getElementById('sshUser').value;
   const pass = document.getElementById('sshPass').value;
   const privateKey = document.getElementById('sshPrivateKey').value;
@@ -1823,25 +1843,27 @@ async function saveSshModal() {
   const sni = document.getElementById('sshSni').value.trim();
   const alpn = document.getElementById('sshAlpn').value.split(',').map(function(s) { return s.trim(); }).filter(Boolean);
   const allowInsecure = document.getElementById('sshAllowInsecure').checked;
+  const allowCustom = document.getElementById('sshAllowCustom').checked;
   const payload = document.getElementById('sshPayload').value;
   const group = document.getElementById('sshGroup').value.trim().slice(0, 60);
 
   if (!host) { msgEl.textContent = 'أدخل الهوست (Host)'; return; }
   if (!Number.isInteger(port) || port < 1 || port > 65535) { msgEl.textContent = 'البورت يجب أن يكون بين 1 و 65535'; return; }
+  if (sslPortRaw && (!Number.isInteger(sslPort) || sslPort < 1 || sslPort > 65535)) {
+    msgEl.textContent = 'بورت SSL يجب أن يكون بين 1 و 65535'; return;
+  }
   if (!user.trim()) { msgEl.textContent = 'أدخل اسم المستخدم (Username)'; return; }
   if (!pass && !privateKey.trim()) { msgEl.textContent = 'أدخل كلمة المرور أو المفتاح الخاص (Private Key)'; return; }
-  if (mode === 'proxy_payload') {
-    if (!proxyHost) { msgEl.textContent = 'أدخل هوست البروكسي (proxy_host)'; return; }
-    if (!Number.isInteger(proxyPort) || proxyPort < 1 || proxyPort > 65535) { msgEl.textContent = 'بورت البروكسي يجب أن يكون بين 1 و 65535'; return; }
-  } else if (proxyHost && proxyPortRaw && (!Number.isInteger(proxyPort) || proxyPort < 1 || proxyPort > 65535)) {
-    msgEl.textContent = 'بورت البروكسي غير صالح'; return;
+  if (proxyPortRaw && (!Number.isInteger(proxyPort) || proxyPort < 1 || proxyPort > 65535)) {
+    msgEl.textContent = 'بورت البروكسي يجب أن يكون بين 1 و 65535'; return;
   }
 
   const line = encodeKaserSsh({
-    name, host, port, user, pass,
+    name, host, port, ssl_port: sslPort, user, pass,
     private_key: privateKey,
     private_key_passphrase: pkPass,
     mode,
+    allow_custom: allowCustom,
     proxy_host: proxyHost,
     proxy_port: proxyPort,
     proxy_user: proxyUser,

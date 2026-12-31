@@ -50,6 +50,7 @@ class KaserSshInjector(private val protectSocket: (Socket) -> Unit) {
         val proxyPass: String,
         val payload: String,
         val localPort: Int,
+        val sslPort: Int = 0,
     )
 
     private val servers = CopyOnWriteArrayList<ServerSocket>()
@@ -158,11 +159,18 @@ class KaserSshInjector(private val protectSocket: (Socket) -> Unit) {
 
     private fun connectUpstream(entry: Entry): Socket {
         val mode = normalizeMode(entry.mode)
+        val isTls = mode == "tls_sni" || mode == "tls_payload" || mode == "proxy_tls_payload"
         val useProxy = entry.proxyHost.isNotEmpty() &&
             entry.proxyPort > 0 &&
-            (mode == "proxy_payload" || mode == "tls_sni" || mode == "tls_payload")
+            (mode == "proxy_payload" || mode == "proxy_tls_payload" || mode == "tls_sni" || mode == "tls_payload")
         val dialHost = if (useProxy) entry.proxyHost else entry.host
-        val dialPort = if (useProxy) entry.proxyPort else entry.port
+        val dialPort = if (useProxy) {
+            entry.proxyPort
+        } else if (isTls && entry.sslPort > 0) {
+            entry.sslPort
+        } else {
+            entry.port
+        }
 
         val tcp = Socket()
         tcp.tcpNoDelay = true
@@ -181,7 +189,7 @@ class KaserSshInjector(private val protectSocket: (Socket) -> Unit) {
                 tcp.soTimeout = 0
                 BufferedSocket(tcp, input)
             }
-            "tls_sni", "tls_payload" -> {
+            "tls_sni", "tls_payload", "proxy_tls_payload" -> {
                 val sniHost = entry.sni.trim().ifEmpty { entry.host }
                 val factory = buildSslSocketFactory(entry.allowInsecure)
                 val ssl = factory.createSocket(tcp, sniHost, dialPort, true) as SSLSocket
@@ -198,7 +206,7 @@ class KaserSshInjector(private val protectSocket: (Socket) -> Unit) {
                 }
                 ssl.sslParameters = params
                 ssl.startHandshake()
-                if (mode == "tls_payload") {
+                if (mode == "tls_payload" || mode == "proxy_tls_payload") {
                     val expectedResponses = sendPayload(ssl.getOutputStream(), entry)
                     val input = readHttpResponse(ssl.getInputStream(), expectedResponses)
                     ssl.soTimeout = 0
@@ -231,12 +239,13 @@ class KaserSshInjector(private val protectSocket: (Socket) -> Unit) {
 
     private fun sendPayload(out: OutputStream, entry: Entry): Int {
         val mode = normalizeMode(entry.mode)
+        val usesProxyAuth = mode == "proxy_payload" || mode == "proxy_tls_payload"
         val chunks = renderPayload(
             rawTemplate = entry.payload,
             host = entry.host,
             port = entry.port,
-            proxyUser = if (mode == "proxy_payload") entry.proxyUser else "",
-            proxyPass = if (mode == "proxy_payload") entry.proxyPass else "",
+            proxyUser = if (usesProxyAuth) entry.proxyUser else "",
+            proxyPass = if (usesProxyAuth) entry.proxyPass else "",
         )
         val joined = StringBuilder()
         for (chunk in chunks) {
@@ -465,6 +474,7 @@ class KaserSshInjector(private val protectSocket: (Socket) -> Unit) {
             return when (norm) {
                 "ssl" -> "tls_sni"
                 "ssl_payload" -> "tls_payload"
+                "proxy_tls_payload", "proxy_ssl_payload" -> "proxy_tls_payload"
                 else -> norm.ifEmpty { "direct" }
             }
         }
@@ -617,6 +627,8 @@ class KaserSshInjector(private val protectSocket: (Socket) -> Unit) {
                 val alpn = (0 until alpnArr.length()).mapNotNull { idx ->
                     alpnArr.optString(idx).trim().takeIf { it.isNotEmpty() }
                 }
+                val rawSslPort = o.optInt("ssl_port", 0)
+                val sslPort = if (rawSslPort in 1..65535) rawSslPort else 0
                 out.add(
                     Entry(
                         host = host,
@@ -631,6 +643,7 @@ class KaserSshInjector(private val protectSocket: (Socket) -> Unit) {
                         proxyPass = o.optString("proxy_pass"),
                         payload = o.optString("payload"),
                         localPort = localPort,
+                        sslPort = sslPort,
                     )
                 )
             }

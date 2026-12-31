@@ -1,7 +1,6 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:gap/gap.dart';
 import 'package:hiddify/core/directories/directories_provider.dart';
@@ -23,18 +22,12 @@ const List<String> _kPayloadChips = <String>[
   '[host_port]',
 ];
 
-/// The 4 user-selectable SSH tunnel modes in «تخصيص SSH».
-const List<(KaserSshMode, String, String)> _kModeChoices = <(KaserSshMode, String, String)>[
-  (KaserSshMode.proxyPayload, 'بروكسي + بايلود', 'HTTP Proxy'),
-  (KaserSshMode.tlsSni, 'SSL / SNI فقط', 'TLS SNI'),
-  (KaserSshMode.tlsPayload, 'SSL + بايلود', 'TLS Payload'),
-  (KaserSshMode.direct, 'مباشر', 'Direct SSH'),
-];
-
 /// Opens the Arabic RTL **«تخصيص SSH»** sheet (or centered dialog on wide/TV/desktop screens).
 ///
+/// Open Custom-style setup with a master toggle, 3 independent checkboxes (Proxy / Payload / SNI),
+/// and a smart proxy paste box (`host:port` or `host:port@user:pass`).
 /// Only ever reads [KaserSshCustomView] — never displays, hints, or logs server host, port,
-/// credentials, private keys, or proxy auth.
+/// SSL port, credentials, private keys, or base proxy auth.
 Future<void> showKaserCustomSshSheet(
   BuildContext context, {
   String? initialServerKey,
@@ -47,7 +40,7 @@ Future<void> showKaserCustomSshSheet(
         insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
         clipBehavior: Clip.antiAlias,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 540, maxHeight: 800),
+          constraints: const BoxConstraints(maxWidth: 540, maxHeight: 820),
           child: KaserCustomSshSheet(
             initialServerKey: initialServerKey,
             isDialog: true,
@@ -63,7 +56,7 @@ Future<void> showKaserCustomSshSheet(
     showDragHandle: true,
     backgroundColor: Theme.of(context).colorScheme.surface,
     builder: (_) => DraggableScrollableSheet(
-      initialChildSize: 0.88,
+      initialChildSize: 0.9,
       minChildSize: 0.55,
       maxChildSize: 0.96,
       expand: false,
@@ -76,7 +69,8 @@ Future<void> showKaserCustomSshSheet(
 }
 
 /// Arabic RTL **«تخصيص SSH»** sheet allowing users to customize non-secret SSH transport settings
-/// (`mode`, `proxyHost`, `proxyPort`, `payload`, `sni`) for servers with `allowCustom == true`.
+/// (`mode`, `proxyHost`, `proxyPort`, optional pasted proxy auth, `payload`, `sni`) for servers
+/// where `allowCustom == true`.
 class KaserCustomSshSheet extends HookConsumerWidget {
   const KaserCustomSshSheet({
     super.key,
@@ -102,19 +96,28 @@ class KaserCustomSshSheet extends HookConsumerWidget {
     final views = useState<List<KaserSshCustomView>>(const <KaserSshCustomView>[]);
     final selectedKey = useState<String?>(null);
 
-    final mode = useState<KaserSshMode>(KaserSshMode.proxyPayload);
-    final proxyHostController = useTextEditingController();
-    final proxyPortController = useTextEditingController();
+    // Master toggle: Custom Setup ON/OFF
+    final customEnabled = useState<bool>(false);
+    // 3 independent Open Custom-style checkboxes
+    final useProxy = useState<bool>(false);
+    final usePayload = useState<bool>(false);
+    final useSni = useState<bool>(false);
+
+    final proxyController = useTextEditingController();
     final sniController = useTextEditingController();
     final payloadController = useTextEditingController();
+    useListenable(proxyController);
 
     void applyViewToForm(KaserSshCustomView view) {
-      mode.value = switch (view.mode) {
-        KaserSshMode.directPayload => KaserSshMode.proxyPayload,
-        _ => view.mode,
-      };
-      proxyHostController.text = view.proxyHost;
-      proxyPortController.text = view.proxyPort > 0 ? '${view.proxyPort}' : '';
+      final hasProxy = view.proxyHost.trim().isNotEmpty && view.proxyPort > 0;
+      final flags = kaserFlagsFromMode(view.mode, hasProxy: hasProxy);
+      customEnabled.value = view.hasCustomOverride;
+      useProxy.value = flags.useProxy;
+      usePayload.value = flags.usePayload;
+      useSni.value = flags.useSni;
+      proxyController.text = hasProxy
+          ? '${view.proxyHost.trim()}:${view.proxyPort}'
+          : view.proxyHost.trim();
       sniController.text = view.sni;
       payloadController.text = view.payload;
       validationError.value = null;
@@ -180,61 +183,19 @@ class KaserCustomSshSheet extends HookConsumerWidget {
       }
     }
 
-    Future<void> onSave() async {
-      final dir = workingDir.value;
-      final view = currentView();
-      if (dir == null || view == null || saving.value) return;
-
-      final chosenMode = mode.value;
-      final proxyHost = proxyHostController.text.trim();
-      final proxyPortText = proxyPortController.text.trim();
-      final sni = sniController.text.trim();
-      final payload = payloadController.text;
-
-      var parsedPort = 0;
-      if (chosenMode == KaserSshMode.proxyPayload) {
-        if (proxyHost.isEmpty) {
-          validationError.value = 'يرجى إدخال عنوان البروكسي.';
-          return;
-        }
-        parsedPort = int.tryParse(proxyPortText) ?? 0;
-        if (parsedPort < 1 || parsedPort > 65535) {
-          validationError.value = 'يرجى إدخال بورت بروكسي صحيح بين 1 و 65535.';
-          return;
-        }
-      }
-
-      validationError.value = null;
-      saving.value = true;
-      try {
-        final override = KaserSshOverride(
-          mode: chosenMode,
-          proxyHost: chosenMode == KaserSshMode.proxyPayload ? proxyHost : '',
-          proxyPort: chosenMode == KaserSshMode.proxyPayload ? parsedPort : 0,
-          sni: (chosenMode == KaserSshMode.tlsSni || chosenMode == KaserSshMode.tlsPayload) ? sni : '',
-          payload: (chosenMode == KaserSshMode.proxyPayload || chosenMode == KaserSshMode.tlsPayload)
-              ? payload
-              : '',
-        );
-        await kaserSaveSshOverride(dir, view.key, override);
-        await reloadDesktopInjectorIfRunning(dir);
-        if (!isMounted()) return;
-        final vpnRunning = ref.read(serviceRunningProvider);
-        ref.read(inAppNotificationControllerProvider).showSuccessToast(
-              vpnRunning
-                  ? 'تم الحفظ — أعد الاتصال لتطبيق التعديلات'
-                  : 'تم حفظ التخصيص وتطبيقه ✓',
-            );
-        Navigator.of(context).maybePop();
-      } catch (_) {
-        if (!isMounted()) return;
-        validationError.value = 'تعذّر حفظ التخصيص. حاول مرة أخرى.';
-      } finally {
-        if (isMounted()) saving.value = false;
-      }
+    void showSavedToast({required bool wasReset}) {
+      final vpnRunning = ref.read(serviceRunningProvider);
+      final message = wasReset
+          ? (vpnRunning
+                ? 'تمت استعادة الإعدادات الافتراضية — أعد الاتصال لتطبيق التعديلات'
+                : 'تمت استعادة الإعدادات الافتراضية')
+          : (vpnRunning
+                ? 'تم الحفظ — أعد الاتصال لتطبيق التعديلات'
+                : 'تم حفظ التخصيص وتطبيقه ✓');
+      ref.read(inAppNotificationControllerProvider).showSuccessToast(message);
     }
 
-    Future<void> onReset() async {
+    Future<void> onReset({bool closeAfter = false}) async {
       final dir = workingDir.value;
       final view = currentView();
       if (dir == null || view == null || saving.value) return;
@@ -244,6 +205,12 @@ class KaserCustomSshSheet extends HookConsumerWidget {
       try {
         await kaserResetSshOverride(dir, view.key);
         await reloadDesktopInjectorIfRunning(dir);
+        if (!isMounted()) return;
+        showSavedToast(wasReset: true);
+        if (closeAfter) {
+          Navigator.of(context).maybePop();
+          return;
+        }
         final all = await kaserListCustomSshViews(dir);
         final customizable = all.where((v) => v.allowCustom).toList(growable: false);
         if (!isMounted()) return;
@@ -254,15 +221,84 @@ class KaserCustomSshSheet extends HookConsumerWidget {
             break;
           }
         }
-        final vpnRunning = ref.read(serviceRunningProvider);
-        ref.read(inAppNotificationControllerProvider).showSuccessToast(
-              vpnRunning
-                  ? 'تمت استعادة الإعدادات الافتراضية — أعد الاتصال لتطبيق التعديلات'
-                  : 'تمت استعادة الإعدادات الافتراضية',
-            );
       } catch (_) {
         if (!isMounted()) return;
         validationError.value = 'تعذّر استعادة الإعدادات الافتراضية.';
+      } finally {
+        if (isMounted()) saving.value = false;
+      }
+    }
+
+    Future<void> onSave() async {
+      final dir = workingDir.value;
+      final view = currentView();
+      if (dir == null || view == null || saving.value) return;
+
+      // Turning Custom Setup OFF + tapping Save restores original panel defaults in one tap.
+      if (!customEnabled.value) {
+        if (!view.hasCustomOverride) {
+          Navigator.of(context).maybePop();
+          return;
+        }
+        await onReset(closeAfter: true);
+        return;
+      }
+
+      final proxyEnabled = useProxy.value;
+      final payloadEnabled = usePayload.value;
+      final sniEnabled = useSni.value;
+      final resolvedMode = kaserModeFromFlags(
+        useProxy: proxyEnabled,
+        usePayload: payloadEnabled,
+        useSni: sniEnabled,
+      );
+
+      var pHost = '';
+      var pPort = 0;
+      String? pUser;
+      String? pPass;
+
+      // Validate proxy input ONLY when the Proxy checkbox is checked.
+      if (proxyEnabled) {
+        final rawProxy = proxyController.text.trim();
+        final spec = kaserParseProxySpec(rawProxy);
+        if (spec == null || spec.host.isEmpty || spec.port < 1 || spec.port > 65535) {
+          validationError.value =
+              'أدخل البروكسي بصيغة host:port أو host:port@user:pass (البورت بين 1 و 65535).';
+          return;
+        }
+        pHost = spec.host;
+        pPort = spec.port;
+        // Only override credentials when the user explicitly pasted "@user:pass".
+        if (rawProxy.contains('@') && spec.user.isNotEmpty) {
+          pUser = spec.user;
+          pPass = spec.pass;
+        }
+      }
+
+      final sniValue = sniEnabled ? sniController.text.trim() : '';
+      final payloadValue = payloadEnabled ? payloadController.text : '';
+
+      validationError.value = null;
+      saving.value = true;
+      try {
+        final override = KaserSshOverride(
+          mode: resolvedMode,
+          proxyHost: pHost,
+          proxyPort: pPort,
+          proxyUser: pUser,
+          proxyPass: pPass,
+          sni: sniValue,
+          payload: payloadValue,
+        );
+        await kaserSaveSshOverride(dir, view.key, override);
+        await reloadDesktopInjectorIfRunning(dir);
+        if (!isMounted()) return;
+        showSavedToast(wasReset: false);
+        Navigator.of(context).maybePop();
+      } catch (_) {
+        if (!isMounted()) return;
+        validationError.value = 'تعذّر حفظ التخصيص. حاول مرة أخرى.';
       } finally {
         if (isMounted()) saving.value = false;
       }
@@ -289,10 +325,17 @@ class KaserCustomSshSheet extends HookConsumerWidget {
     }
 
     final activeView = currentView();
-    final showProxyFields = mode.value == KaserSshMode.proxyPayload;
-    final showSniField = mode.value == KaserSshMode.tlsSni || mode.value == KaserSshMode.tlsPayload;
-    final showPayloadField = mode.value == KaserSshMode.proxyPayload || mode.value == KaserSshMode.tlsPayload;
-    final isLockedDirectOpen = initialServerKey != null && !loading.value && activeView == null && loadError.value == null;
+    final isLockedDirectOpen =
+        initialServerKey != null && !loading.value && activeView == null && loadError.value == null;
+    final controlsActive = customEnabled.value && !saving.value;
+    final resolvedMode = kaserModeFromFlags(
+      useProxy: useProxy.value,
+      usePayload: usePayload.value,
+      useSni: useSni.value,
+    );
+    final rawProxyText = proxyController.text.trim();
+    final parsedPreview = rawProxyText.isNotEmpty ? kaserParseProxySpec(rawProxyText) : null;
+    final previewHasAuth = rawProxyText.contains('@') && parsedPreview != null && parsedPreview.user.isNotEmpty;
 
     return Directionality(
       textDirection: TextDirection.rtl,
@@ -322,7 +365,7 @@ class KaserCustomSshSheet extends HookConsumerWidget {
                             ),
                             if (activeView != null && activeView.hasCustomOverride) ...[
                               const Gap(8),
-                              const _CustomBadge(),
+                              const _StatusBadge(label: 'مخصّص', color: KaserPalette.cyan),
                             ],
                           ],
                         ),
@@ -330,7 +373,7 @@ class KaserCustomSshSheet extends HookConsumerWidget {
                         Text(
                           activeView != null && initialServerKey != null
                               ? activeView.name
-                              : 'تعديل الوضع والبروكسي والبايلود و SNI',
+                              : 'Proxy / Payload / SNI',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.bodySmall?.copyWith(
@@ -413,7 +456,7 @@ class KaserCustomSshSheet extends HookConsumerWidget {
                                                 ),
                                                 if (v.hasCustomOverride) ...[
                                                   const Gap(6),
-                                                  const _CustomBadge(),
+                                                  const _StatusBadge(label: 'مخصّص', color: KaserPalette.cyan),
                                                 ],
                                               ],
                                             ),
@@ -439,197 +482,260 @@ class KaserCustomSshSheet extends HookConsumerWidget {
                           ),
                           const Gap(12),
                         ],
-                        // Mode selector
+                        // Master Toggle Switch: Custom Setup ON/OFF
                         _SectionCard(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  const Icon(Icons.alt_route_rounded, color: KaserPalette.cyan, size: 18),
-                                  const Gap(8),
-                                  Text(
-                                    'وضع الاتصال',
-                                    style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-                                  ),
-                                ],
+                          padding: EdgeInsets.zero,
+                          child: SwitchListTile(
+                            value: customEnabled.value,
+                            onChanged: saving.value
+                                ? null
+                                : (val) {
+                                    customEnabled.value = val;
+                                    validationError.value = null;
+                                  },
+                            secondary: Icon(
+                              Icons.tune_rounded,
+                              color: customEnabled.value ? KaserPalette.cyan : KaserPalette.muted,
+                            ),
+                            title: const Text(
+                              'تخصيص الإعدادات (Custom Setup)',
+                              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                            ),
+                            subtitle: Text(
+                              customEnabled.value
+                                  ? 'مفعّل — يمكنك اختيار البروكسي أو البايلود أو SNI'
+                                  : 'معطّل — سيتم استخدام إعدادات السيرفر الافتراضية',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
                               ),
-                              const Gap(10),
-                              Wrap(
-                                spacing: 8,
-                                runSpacing: 8,
-                                children: [
-                                  for (final (m, label, sub) in _kModeChoices)
-                                    _ModeChip(
-                                      label: label,
-                                      subtitle: sub,
-                                      selected: mode.value == m,
-                                      onTap: saving.value
-                                          ? null
-                                          : () {
-                                              mode.value = m;
-                                              validationError.value = null;
-                                            },
-                                    ),
-                                ],
-                              ),
-                            ],
+                            ),
                           ),
                         ),
-                        // Proxy Host & Port (proxy_payload)
-                        if (showProxyFields) ...[
-                          const Gap(12),
-                          _SectionCard(
+                        const Gap(12),
+                        // Dimmed & disabled when Custom Setup toggle is OFF
+                        AnimatedOpacity(
+                          duration: const Duration(milliseconds: 180),
+                          opacity: customEnabled.value ? 1.0 : 0.45,
+                          child: IgnorePointer(
+                            ignoring: !controlsActive,
                             child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                Row(
-                                  children: [
-                                    const Icon(Icons.hub_rounded, color: KaserPalette.emerald, size: 18),
-                                    const Gap(8),
-                                    Text(
-                                      'إعدادات البروكسي',
-                                      style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-                                    ),
-                                  ],
-                                ),
-                                const Gap(10),
-                                Row(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Expanded(
-                                      flex: 3,
-                                      child: TextField(
-                                        controller: proxyHostController,
-                                        textDirection: TextDirection.ltr,
-                                        keyboardType: TextInputType.url,
-                                        enabled: !saving.value,
-                                        decoration: const InputDecoration(
-                                          labelText: 'عنوان البروكسي',
-                                          hintText: 'proxy.example.com',
-                                          border: OutlineInputBorder(),
-                                          isDense: true,
-                                        ),
+                                // 3 Independent Checkboxes (Proxy / Payload / SNI)
+                                _SectionCard(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          const Icon(Icons.alt_route_rounded, color: KaserPalette.cyan, size: 18),
+                                          const Gap(8),
+                                          Expanded(
+                                            child: Text(
+                                              'خيارات الاتصال',
+                                              style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                                            ),
+                                          ),
+                                          _StatusBadge(
+                                            label: _modeBadgeLabel(resolvedMode),
+                                            color: KaserPalette.emerald,
+                                            ltr: resolvedMode != KaserSshMode.direct,
+                                          ),
+                                        ],
                                       ),
-                                    ),
-                                    const Gap(10),
-                                    Expanded(
-                                      flex: 2,
-                                      child: TextField(
-                                        controller: proxyPortController,
-                                        textDirection: TextDirection.ltr,
-                                        keyboardType: TextInputType.number,
-                                        enabled: !saving.value,
-                                        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                                        decoration: const InputDecoration(
-                                          labelText: 'البورت',
-                                          hintText: '8080',
-                                          border: OutlineInputBorder(),
-                                          isDense: true,
-                                        ),
+                                      const Gap(10),
+                                      Wrap(
+                                        spacing: 8,
+                                        runSpacing: 8,
+                                        children: [
+                                          _OptionCheckbox(
+                                            title: 'بروكسي',
+                                            subtitle: 'Proxy',
+                                            checked: useProxy.value,
+                                            onChanged: (v) {
+                                              useProxy.value = v;
+                                              validationError.value = null;
+                                            },
+                                          ),
+                                          _OptionCheckbox(
+                                            title: 'بايلود',
+                                            subtitle: 'Payload',
+                                            checked: usePayload.value,
+                                            onChanged: (v) {
+                                              usePayload.value = v;
+                                              validationError.value = null;
+                                            },
+                                          ),
+                                          _OptionCheckbox(
+                                            title: 'SSL / SNI',
+                                            subtitle: 'SNI',
+                                            checked: useSni.value,
+                                            onChanged: (v) {
+                                              useSni.value = v;
+                                              validationError.value = null;
+                                            },
+                                          ),
+                                        ],
                                       ),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                        // SNI (ssl / ssl_payload)
-                        if (showSniField) ...[
-                          const Gap(12),
-                          _SectionCard(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    const Icon(Icons.security_rounded, color: KaserPalette.emerald, size: 18),
-                                    const Gap(8),
-                                    Text(
-                                      'إعدادات SSL / SNI',
-                                      style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-                                    ),
-                                  ],
-                                ),
-                                const Gap(10),
-                                TextField(
-                                  controller: sniController,
-                                  textDirection: TextDirection.ltr,
-                                  keyboardType: TextInputType.url,
-                                  enabled: !saving.value,
-                                  decoration: const InputDecoration(
-                                    labelText: 'SNI',
-                                    hintText: 'example.com',
-                                    border: OutlineInputBorder(),
-                                    isDense: true,
+                                    ],
                                   ),
                                 ),
-                              ],
-                            ),
-                          ),
-                        ],
-                        // Payload (proxy_payload / ssl_payload)
-                        if (showPayloadField) ...[
-                          const Gap(12),
-                          _SectionCard(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    const Icon(Icons.code_rounded, color: KaserPalette.cyan, size: 18),
-                                    const Gap(8),
-                                    Text(
-                                      'البايلود (Payload)',
-                                      style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-                                    ),
-                                  ],
-                                ),
-                                const Gap(8),
-                                Wrap(
-                                  spacing: 6,
-                                  runSpacing: 6,
-                                  children: [
-                                    for (final token in _kPayloadChips)
-                                      ActionChip(
-                                        label: Text(
-                                          token,
+                                // Smart Proxy paste box (when Proxy checkbox is checked)
+                                if (useProxy.value) ...[
+                                  const Gap(12),
+                                  _SectionCard(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            const Icon(Icons.hub_rounded, color: KaserPalette.emerald, size: 18),
+                                            const Gap(8),
+                                            Expanded(
+                                              child: Text(
+                                                'البروكسي (HTTP Proxy)',
+                                                style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                                              ),
+                                            ),
+                                            if (parsedPreview != null && parsedPreview.port > 0)
+                                              _StatusBadge(
+                                                label: 'Port: ${parsedPreview.port}',
+                                                color: KaserPalette.cyan,
+                                                ltr: true,
+                                              ),
+                                            if (previewHasAuth) ...[
+                                              const Gap(4),
+                                              const _StatusBadge(
+                                                label: 'Auth',
+                                                color: Colors.amber,
+                                                ltr: true,
+                                              ),
+                                            ],
+                                          ],
+                                        ),
+                                        const Gap(10),
+                                        TextField(
+                                          controller: proxyController,
                                           textDirection: TextDirection.ltr,
-                                          style: const TextStyle(fontSize: 12),
+                                          keyboardType: TextInputType.url,
+                                          enabled: controlsActive,
+                                          decoration: const InputDecoration(
+                                            labelText: 'host:port أو host:port@user:pass',
+                                            hintText: '104.18.14.249:80',
+                                            border: OutlineInputBorder(),
+                                            isDense: true,
+                                          ),
                                         ),
-                                        visualDensity: VisualDensity.compact,
-                                        onPressed: saving.value ? null : () => insertChip(token),
-                                      ),
-                                  ],
-                                ),
-                                const Gap(10),
-                                Directionality(
-                                  textDirection: TextDirection.ltr,
-                                  child: TextField(
-                                    controller: payloadController,
-                                    enabled: !saving.value,
-                                    minLines: 4,
-                                    maxLines: 8,
-                                    style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
-                                    decoration: const InputDecoration(
-                                      hintText: 'GET / HTTP/1.1[crlf]Host: [host][crlf][crlf]',
-                                      border: OutlineInputBorder(),
-                                      alignLabelWithHint: true,
+                                        const Gap(6),
+                                        Text(
+                                          'يمكنك لصق البروكسي مباشرة بصيغة host:port أو host:port@user:pass.',
+                                          style: theme.textTheme.labelSmall?.copyWith(
+                                            color: theme.colorScheme.onSurfaceVariant,
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ),
-                                ),
-                                const Gap(8),
-                                Text(
-                                  'تتم إضافة ترويسات WebSocket تلقائياً عند الحاجة.',
-                                  style: theme.textTheme.labelSmall?.copyWith(
-                                    color: theme.colorScheme.onSurfaceVariant,
+                                ],
+                                // SNI (when SNI checkbox is checked)
+                                if (useSni.value) ...[
+                                  const Gap(12),
+                                  _SectionCard(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            const Icon(Icons.security_rounded, color: KaserPalette.emerald, size: 18),
+                                            const Gap(8),
+                                            Text(
+                                              'إعدادات SSL / SNI',
+                                              style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                                            ),
+                                          ],
+                                        ),
+                                        const Gap(10),
+                                        TextField(
+                                          controller: sniController,
+                                          textDirection: TextDirection.ltr,
+                                          keyboardType: TextInputType.url,
+                                          enabled: controlsActive,
+                                          decoration: const InputDecoration(
+                                            labelText: 'SNI',
+                                            hintText: 'example.com',
+                                            border: OutlineInputBorder(),
+                                            isDense: true,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
                                   ),
-                                ),
+                                ],
+                                // Payload (when Payload checkbox is checked)
+                                if (usePayload.value) ...[
+                                  const Gap(12),
+                                  _SectionCard(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            const Icon(Icons.code_rounded, color: KaserPalette.cyan, size: 18),
+                                            const Gap(8),
+                                            Text(
+                                              'البايلود (Payload)',
+                                              style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                                            ),
+                                          ],
+                                        ),
+                                        const Gap(8),
+                                        Wrap(
+                                          spacing: 6,
+                                          runSpacing: 6,
+                                          children: [
+                                            for (final token in _kPayloadChips)
+                                              ActionChip(
+                                                label: Text(
+                                                  token,
+                                                  textDirection: TextDirection.ltr,
+                                                  style: const TextStyle(fontSize: 12),
+                                                ),
+                                                visualDensity: VisualDensity.compact,
+                                                onPressed: controlsActive ? () => insertChip(token) : null,
+                                              ),
+                                          ],
+                                        ),
+                                        const Gap(10),
+                                        Directionality(
+                                          textDirection: TextDirection.ltr,
+                                          child: TextField(
+                                            controller: payloadController,
+                                            enabled: controlsActive,
+                                            minLines: 4,
+                                            maxLines: 8,
+                                            style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
+                                            decoration: const InputDecoration(
+                                              hintText: 'GET / HTTP/1.1[crlf]Host: [host][crlf][crlf]',
+                                              border: OutlineInputBorder(),
+                                              alignLabelWithHint: true,
+                                            ),
+                                          ),
+                                        ),
+                                        const Gap(8),
+                                        Text(
+                                          'يدعم العربية (UTF-8) وتتم إضافة ترويسات WebSocket تلقائياً عند الحاجة.',
+                                          style: theme.textTheme.labelSmall?.copyWith(
+                                            color: theme.colorScheme.onSurfaceVariant,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
                               ],
                             ),
                           ),
-                        ],
+                        ),
                         if (validationError.value != null) ...[
                           const Gap(12),
                           Container(
@@ -662,17 +768,22 @@ class KaserCustomSshSheet extends HookConsumerWidget {
                                   height: 16,
                                   child: CircularProgressIndicator(strokeWidth: 2),
                                 )
-                              : const Icon(Icons.check_rounded, size: 20),
-                          label: const Text('حفظ وتطبيق'),
+                              : Icon(
+                                  customEnabled.value ? Icons.check_rounded : Icons.restore_rounded,
+                                  size: 20,
+                                ),
+                          label: Text(
+                            customEnabled.value ? 'حفظ وتطبيق' : 'حفظ واستعادة الافتراضي',
+                          ),
                         ),
-                        const Gap(8),
-                        OutlinedButton.icon(
-                          onPressed: (saving.value || activeView == null || !activeView.hasCustomOverride)
-                              ? null
-                              : onReset,
-                          icon: const Icon(Icons.restore_rounded, size: 18),
-                          label: const Text('استعادة الإعدادات الافتراضية'),
-                        ),
+                        if (activeView != null && activeView.hasCustomOverride) ...[
+                          const Gap(8),
+                          OutlinedButton.icon(
+                            onPressed: saving.value ? null : () => onReset(),
+                            icon: const Icon(Icons.restore_rounded, size: 18),
+                            label: const Text('استعادة الإعدادات الافتراضية'),
+                          ),
+                        ],
                       ],
                     ),
             ),
@@ -683,17 +794,30 @@ class KaserCustomSshSheet extends HookConsumerWidget {
   }
 }
 
+String _modeBadgeLabel(KaserSshMode mode) => switch (mode) {
+  KaserSshMode.proxyTlsPayload => 'Proxy + Payload + SNI',
+  KaserSshMode.proxyPayload => 'Proxy + Payload',
+  KaserSshMode.tlsPayload => 'SSL + Payload',
+  KaserSshMode.tlsSni => 'SSL / SNI',
+  KaserSshMode.directPayload => 'Payload',
+  KaserSshMode.direct => 'مباشر',
+};
+
 class _SectionCard extends StatelessWidget {
-  const _SectionCard({required this.child});
+  const _SectionCard({
+    required this.child,
+    this.padding = const EdgeInsets.all(14),
+  });
 
   final Widget child;
+  final EdgeInsetsGeometry padding;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: padding,
       decoration: BoxDecoration(
         color: isDark ? KaserPalette.surfaceHigh : theme.colorScheme.surfaceContainerLow,
         borderRadius: BorderRadius.circular(16),
@@ -733,80 +857,101 @@ class _LockNoticeBanner extends StatelessWidget {
   }
 }
 
-class _CustomBadge extends StatelessWidget {
-  const _CustomBadge();
+class _StatusBadge extends StatelessWidget {
+  const _StatusBadge({
+    required this.label,
+    required this.color,
+    this.ltr = false,
+  });
+
+  final String label;
+  final Color color;
+  final bool ltr;
 
   @override
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
       decoration: BoxDecoration(
-        color: KaserPalette.cyan.withValues(alpha: 0.16),
+        color: color.withValues(alpha: 0.16),
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: KaserPalette.cyan.withValues(alpha: 0.45)),
+        border: Border.all(color: color.withValues(alpha: 0.45)),
       ),
-      child: const Text(
-        'مخصّص',
+      child: Text(
+        label,
+        textDirection: ltr ? TextDirection.ltr : null,
         style: TextStyle(
           fontSize: 11,
           fontWeight: FontWeight.w700,
-          color: KaserPalette.cyan,
+          color: color,
         ),
       ),
     );
   }
 }
 
-class _ModeChip extends StatelessWidget {
-  const _ModeChip({
-    required this.label,
+class _OptionCheckbox extends StatelessWidget {
+  const _OptionCheckbox({
+    required this.title,
     required this.subtitle,
-    required this.selected,
-    required this.onTap,
+    required this.checked,
+    required this.onChanged,
   });
 
-  final String label;
+  final String title;
   final String subtitle;
-  final bool selected;
-  final VoidCallback? onTap;
+  final bool checked;
+  final ValueChanged<bool> onChanged;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final borderColor = selected ? KaserPalette.cyan : theme.colorScheme.outlineVariant;
-    final bgColor = selected
+    final borderColor = checked ? KaserPalette.cyan : theme.colorScheme.outlineVariant;
+    final bgColor = checked
         ? KaserPalette.cyan.withValues(alpha: 0.15)
         : theme.colorScheme.surface.withValues(alpha: 0.65);
 
     return InkWell(
       borderRadius: BorderRadius.circular(12),
-      onTap: onTap,
+      onTap: () => onChanged(!checked),
       child: Container(
-        constraints: const BoxConstraints(minWidth: 132),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+        constraints: const BoxConstraints(minWidth: 108),
+        padding: const EdgeInsetsDirectional.fromSTEB(4, 4, 12, 4),
         decoration: BoxDecoration(
           color: bgColor,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: borderColor, width: selected ? 1.4 : 1),
+          border: Border.all(color: borderColor, width: checked ? 1.4 : 1),
         ),
-        child: Column(
+        child: Row(
           mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              label,
-              style: theme.textTheme.labelMedium?.copyWith(
-                fontWeight: FontWeight.w700,
-                color: selected ? KaserPalette.cyan : theme.colorScheme.onSurface,
-              ),
+            Checkbox(
+              value: checked,
+              onChanged: (v) => onChanged(v ?? false),
+              visualDensity: VisualDensity.compact,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              activeColor: KaserPalette.cyan,
             ),
-            const Gap(2),
-            Text(
-              subtitle,
-              textDirection: TextDirection.ltr,
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: checked ? KaserPalette.cyan : theme.colorScheme.onSurface,
+                  ),
+                ),
+                Text(
+                  subtitle,
+                  textDirection: TextDirection.ltr,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                    fontSize: 10,
+                  ),
+                ),
+              ],
             ),
           ],
         ),

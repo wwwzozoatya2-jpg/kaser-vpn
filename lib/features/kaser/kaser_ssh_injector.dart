@@ -172,14 +172,21 @@ class KaserSshInjector {
 
   Future<({Socket socket, bool needsHttpPayload})> _dialUpstream(KaserSshEntry entry) async {
     const timeout = Duration(seconds: 15);
+    final isTls =
+        entry.mode == KaserSshMode.tlsSni ||
+        entry.mode == KaserSshMode.tlsPayload ||
+        entry.mode == KaserSshMode.proxyTlsPayload;
     final useProxy =
         entry.proxyHost.isNotEmpty &&
         entry.proxyPort > 0 &&
         (entry.mode == KaserSshMode.proxyPayload ||
+            entry.mode == KaserSshMode.proxyTlsPayload ||
             entry.mode == KaserSshMode.tlsSni ||
             entry.mode == KaserSshMode.tlsPayload);
     final dialHost = useProxy ? entry.proxyHost : entry.host;
-    final dialPort = useProxy ? entry.proxyPort : entry.port;
+    final dialPort = useProxy
+        ? entry.proxyPort
+        : (isTls && entry.sslPort > 0 ? entry.sslPort : entry.port);
 
     final tcp = await Socket.connect(dialHost, dialPort, timeout: timeout);
     tcp.setOption(SocketOption.tcpNoDelay, true);
@@ -194,6 +201,7 @@ class KaserSshInjector {
 
       case KaserSshMode.tlsSni:
       case KaserSshMode.tlsPayload:
+      case KaserSshMode.proxyTlsPayload:
         final trimmedSni = entry.sni.trim();
         final sni = trimmedSni.isNotEmpty ? trimmedSni : entry.host;
         final tls = await SecureSocket.secure(
@@ -202,17 +210,25 @@ class KaserSshInjector {
           supportedProtocols: entry.alpn.isEmpty ? null : entry.alpn,
           onBadCertificate: entry.allowInsecure ? (_) => true : null,
         ).timeout(timeout);
-        return (socket: tls, needsHttpPayload: entry.mode == KaserSshMode.tlsPayload);
+        return (
+          socket: tls,
+          needsHttpPayload:
+              entry.mode == KaserSshMode.tlsPayload ||
+              entry.mode == KaserSshMode.proxyTlsPayload,
+        );
     }
   }
 
   Future<int> _sendPayload(Socket socket, KaserSshEntry entry) async {
+    final usesProxyAuth =
+        entry.mode == KaserSshMode.proxyPayload ||
+        entry.mode == KaserSshMode.proxyTlsPayload;
     final chunks = kaserRenderSshPayload(
       entry.payload,
       host: entry.host,
       port: entry.port,
-      proxyUser: entry.mode == KaserSshMode.proxyPayload ? entry.proxyUser : '',
-      proxyPass: entry.mode == KaserSshMode.proxyPayload ? entry.proxyPass : '',
+      proxyUser: usesProxyAuth ? entry.proxyUser : '',
+      proxyPass: usesProxyAuth ? entry.proxyPass : '',
     );
     final joined = StringBuffer();
     for (final chunk in chunks) {

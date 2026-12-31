@@ -17,7 +17,8 @@ enum KaserSshMode {
   directPayload('direct_payload'),
   proxyPayload('proxy_payload'),
   tlsSni('tls_sni'),
-  tlsPayload('tls_payload');
+  tlsPayload('tls_payload'),
+  proxyTlsPayload('proxy_tls_payload');
 
   const KaserSshMode(this.wireName);
   final String wireName;
@@ -26,11 +27,118 @@ enum KaserSshMode {
     final normalized = (raw ?? 'direct').trim().toLowerCase().replaceAll('-', '_');
     if (normalized == 'ssl') return KaserSshMode.tlsSni;
     if (normalized == 'ssl_payload') return KaserSshMode.tlsPayload;
+    if (normalized == 'proxy_tls_payload' || normalized == 'proxy_ssl_payload') {
+      return KaserSshMode.proxyTlsPayload;
+    }
     return KaserSshMode.values.firstWhere(
       (m) => m.wireName == normalized,
       orElse: () => KaserSshMode.direct,
     );
   }
+}
+
+/// Maps the 3 Custom SSH mode checkboxes (`Proxy`, `Payload`, `SNI`) to a [KaserSshMode].
+KaserSshMode kaserModeFromFlags({
+  required bool useProxy,
+  required bool usePayload,
+  required bool useSni,
+}) {
+  if (useProxy && usePayload && useSni) return KaserSshMode.proxyTlsPayload;
+  if (useProxy && useSni && !usePayload) return KaserSshMode.tlsSni;
+  if (useProxy && !useSni) return KaserSshMode.proxyPayload;
+  if (!useProxy && usePayload && useSni) return KaserSshMode.tlsPayload;
+  if (!useProxy && !usePayload && useSni) return KaserSshMode.tlsSni;
+  if (!useProxy && usePayload && !useSni) return KaserSshMode.directPayload;
+  return KaserSshMode.direct;
+}
+
+/// Inverse mapping from [KaserSshMode] to the 3 Custom SSH mode checkboxes (`Proxy`, `Payload`, `SNI`).
+({bool useProxy, bool usePayload, bool useSni}) kaserFlagsFromMode(
+  KaserSshMode mode, {
+  bool hasProxy = false,
+}) {
+  switch (mode) {
+    case KaserSshMode.direct:
+      return (useProxy: false, usePayload: false, useSni: false);
+    case KaserSshMode.directPayload:
+      return (useProxy: false, usePayload: true, useSni: false);
+    case KaserSshMode.proxyPayload:
+      return (useProxy: true, usePayload: true, useSni: false);
+    case KaserSshMode.tlsSni:
+      return (useProxy: hasProxy, usePayload: false, useSni: true);
+    case KaserSshMode.tlsPayload:
+      return (useProxy: hasProxy, usePayload: true, useSni: true);
+    case KaserSshMode.proxyTlsPayload:
+      return (useProxy: true, usePayload: true, useSni: true);
+  }
+}
+
+/// Parses a smart proxy string into `(host, port, user, pass)`.
+/// Supports:
+/// - `host:port` (e.g. `uwest.edu:80`)
+/// - `host:port@user:pass` (e.g. `104.18.14.249:80@u:p:w` — `pass` may contain `:`)
+/// - `[ipv6]:port` and `[ipv6]:port@user:pass`
+/// - bare `host` (`port: 0`)
+/// Returns `null` when [raw] is empty or malformed.
+({String host, int port, String user, String pass})? kaserParseProxySpec(String raw) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) return null;
+
+  var hostPortPart = trimmed;
+  var user = '';
+  var pass = '';
+
+  final atIdx = trimmed.indexOf('@');
+  if (atIdx >= 0) {
+    hostPortPart = trimmed.substring(0, atIdx).trim();
+    final authPart = trimmed.substring(atIdx + 1);
+    final colonIdx = authPart.indexOf(':');
+    if (colonIdx >= 0) {
+      user = authPart.substring(0, colonIdx);
+      pass = authPart.substring(colonIdx + 1);
+    } else {
+      user = authPart;
+    }
+  }
+
+  if (hostPortPart.isEmpty) return null;
+
+  String host;
+  var port = 0;
+
+  if (hostPortPart.startsWith('[')) {
+    final closeIdx = hostPortPart.indexOf(']');
+    if (closeIdx < 0) return null;
+    host = hostPortPart.substring(1, closeIdx).trim();
+    final rest = hostPortPart.substring(closeIdx + 1).trim();
+    if (rest.isNotEmpty) {
+      if (!rest.startsWith(':')) return null;
+      final portStr = rest.substring(1).trim();
+      final parsedPort = int.tryParse(portStr);
+      if (parsedPort == null || parsedPort < 1 || parsedPort > 65535) return null;
+      port = parsedPort;
+    }
+  } else {
+    final firstColon = hostPortPart.indexOf(':');
+    final lastColon = hostPortPart.lastIndexOf(':');
+    if (firstColon >= 0 && firstColon == lastColon) {
+      host = hostPortPart.substring(0, firstColon).trim();
+      final portStr = hostPortPart.substring(firstColon + 1).trim();
+      if (portStr.isEmpty) {
+        port = 0;
+      } else {
+        final parsedPort = int.tryParse(portStr);
+        if (parsedPort == null || parsedPort < 1 || parsedPort > 65535) return null;
+        port = parsedPort;
+      }
+    } else {
+      host = hostPortPart;
+      port = 0;
+    }
+  }
+
+  if (host.isEmpty) return null;
+  return (host: host, port: port, user: user, pass: pass);
 }
 
 /// A single rendered payload chunk to write onto the TCP/TLS stream.
@@ -99,13 +207,16 @@ class KaserSshCustomView {
 }
 
 /// User-customized SSH connection parameters persisted in [SharedPreferences].
-/// Never stores or overrides locked server credentials (`host`, `port`, `user`, `pass`,
-/// `privateKey`, `privateKeyPassphrase`, `proxyUser`, `proxyPass`).
+/// Never stores or overrides locked server credentials (`host`, `port`, `sslPort`, `user`,
+/// `pass`, `privateKey`, `privateKeyPassphrase`). Optional [proxyUser]/[proxyPass] are only
+/// set when the user explicitly supplies `host:port@user:pass` in their custom proxy box.
 class KaserSshOverride {
   const KaserSshOverride({
     required this.mode,
     this.proxyHost = '',
     this.proxyPort = 0,
+    this.proxyUser,
+    this.proxyPass,
     this.payload = '',
     this.sni = '',
     this.allowInsecure,
@@ -114,6 +225,8 @@ class KaserSshOverride {
   final KaserSshMode mode;
   final String proxyHost;
   final int proxyPort;
+  final String? proxyUser;
+  final String? proxyPass;
   final String payload;
   final String sni;
   final bool? allowInsecure;
@@ -122,6 +235,8 @@ class KaserSshOverride {
     'mode': mode.wireName,
     'proxy_host': proxyHost.trim(),
     'proxy_port': proxyPort,
+    if (proxyUser != null) 'proxy_user': proxyUser,
+    if (proxyPass != null) 'proxy_pass': proxyPass,
     'payload': payload,
     'sni': sni.trim(),
     if (allowInsecure != null) 'allow_insecure': allowInsecure,
@@ -132,6 +247,10 @@ class KaserSshOverride {
     if (modeRaw == null || modeRaw.trim().isEmpty) return null;
     final proxyHost = (map['proxy_host'] ?? map['proxyHost'] ?? '').toString().trim();
     final proxyPort = _asInt(map['proxy_port'] ?? map['proxyPort']) ?? 0;
+    final rawProxyUser = map['proxy_user'] ?? map['proxyUser'];
+    final rawProxyPass = map['proxy_pass'] ?? map['proxyPass'];
+    final String? proxyUser = rawProxyUser is String ? rawProxyUser : null;
+    final String? proxyPass = rawProxyPass is String ? rawProxyPass : null;
     final payload = (map['payload'] ?? '').toString();
     final sni = (map['sni'] ?? '').toString().trim();
     final rawInsecure = map['allow_insecure'] ?? map['allowInsecure'];
@@ -140,6 +259,8 @@ class KaserSshOverride {
       mode: KaserSshMode.fromWire(modeRaw),
       proxyHost: proxyHost,
       proxyPort: proxyPort,
+      proxyUser: proxyUser,
+      proxyPass: proxyPass,
       payload: payload,
       sni: sni,
       allowInsecure: allowInsecure,
@@ -167,6 +288,7 @@ class KaserSshEntry {
     required this.user,
     required this.mode,
     required this.localPort,
+    this.sslPort = 0,
     this.pass = '',
     this.privateKey = '',
     this.privateKeyPassphrase = '',
@@ -184,6 +306,7 @@ class KaserSshEntry {
   final String name;
   final String host;
   final int port;
+  final int sslPort;
   final String user;
   final String pass;
   final String privateKey;
@@ -202,7 +325,7 @@ class KaserSshEntry {
 
   bool get usesPrivateKey => privateKey.trim().isNotEmpty;
 
-  /// Safe description for logging — contains zero host/credential/payload info.
+  /// Safe description for logging — contains zero host/port/sslPort/credential/payload info.
   String toSanitizedSummary() => 'KaserSsh(mode=${mode.wireName}, localPort=$localPort)';
 
   /// Serializes for the private local Android/Desktop injector store (`kaser_ssh_injector.json`).
@@ -210,6 +333,7 @@ class KaserSshEntry {
     'name': name,
     'host': host,
     'port': port,
+    if (sslPort > 0) 'ssl_port': sslPort,
     'user': user,
     'pass': pass,
     'private_key': privateKey,
@@ -282,6 +406,8 @@ class KaserSshEntry {
     final proxyPort = _asInt(map['proxy_port'] ?? map['proxyPort']) ?? 0;
     final proxyUser = (map['proxy_user'] ?? map['proxyUser'] ?? '').toString();
     final proxyPass = (map['proxy_pass'] ?? map['proxyPass'] ?? '').toString();
+    final rawSslPort = _asInt(map['ssl_port'] ?? map['sslPort']) ?? 0;
+    final sslPort = (rawSslPort >= 1 && rawSslPort <= 65535) ? rawSslPort : 0;
     final payload = (map['payload'] ?? '').toString();
     final parsedLocalPort = _asInt(map['local_port'] ?? map['localPort']) ?? localPort;
     final allowCustom = _parseAllowCustom(map['allow_custom'] ?? map['allowCustom']);
@@ -290,6 +416,7 @@ class KaserSshEntry {
       name: name,
       host: host,
       port: port,
+      sslPort: sslPort,
       user: user,
       pass: pass,
       privateKey: privateKey,
@@ -595,26 +722,37 @@ File kaserSshBaseStoreFile(String workingDir) =>
 
 /// Pure merge function: applies [override] onto [base] ONLY when [base.allowCustom] is true
 /// and [override] is non-null. Always preserves locked server credentials and identity
-/// (`host`, `port`, `user`, `pass`, `privateKey`, `privateKeyPassphrase`, `proxyUser`,
-/// `proxyPass`, `alpn`, `localPort`, `name`, `allowCustom`).
+/// (`host`, `port`, `sslPort`, `user`, `pass`, `privateKey`, `privateKeyPassphrase`,
+/// `alpn`, `localPort`, `name`, `allowCustom`). Preserves `base.proxyUser`/`base.proxyPass`
+/// unless [override] explicitly supplies them (e.g. from `host:port@user:pass`).
+/// When switching to a TLS mode with a custom non-empty `sni` and `override.allowInsecure == null`,
+/// automatically sets `allowInsecure: true` so carrier SNI fronting does not fail cert mismatch.
 KaserSshEntry kaserApplySshOverride(KaserSshEntry base, KaserSshOverride? override) {
   if (!base.allowCustom || override == null) return base;
+  final trimmedSni = override.sni.trim();
+  final isTlsMode =
+      override.mode == KaserSshMode.tlsSni ||
+      override.mode == KaserSshMode.tlsPayload ||
+      override.mode == KaserSshMode.proxyTlsPayload;
+  final effectiveAllowInsecure =
+      override.allowInsecure ?? (isTlsMode && trimmedSni.isNotEmpty ? true : base.allowInsecure);
   return KaserSshEntry(
     name: base.name,
     host: base.host,
     port: base.port,
+    sslPort: base.sslPort,
     user: base.user,
     pass: base.pass,
     privateKey: base.privateKey,
     privateKeyPassphrase: base.privateKeyPassphrase,
     mode: override.mode,
-    sni: override.sni.trim(),
+    sni: trimmedSni,
     alpn: base.alpn,
-    allowInsecure: override.allowInsecure ?? base.allowInsecure,
+    allowInsecure: effectiveAllowInsecure,
     proxyHost: override.proxyHost.trim(),
     proxyPort: override.proxyPort,
-    proxyUser: base.proxyUser,
-    proxyPass: base.proxyPass,
+    proxyUser: override.proxyUser ?? base.proxyUser,
+    proxyPass: override.proxyPass ?? base.proxyPass,
     payload: override.payload,
     localPort: base.localPort,
     allowCustom: base.allowCustom,
